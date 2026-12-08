@@ -25,7 +25,7 @@ function source(): DataSource {
     getSessions: async () => (await base.getSessions()).map((s) => ({ ...s, resumable: true })),
     subscribe: (cb, snap) => base.subscribe!(cb, (list, c) => snap?.(list.map((s) => ({ ...s, resumable: true })), c)),
     listAgents: async () => SAVED,
-    sendMessage: async (id: string) => ({ session: id, turn: 'T2', state: 'running' as const }),
+    sendMessage: async (id: string) => ({ session: id, turn: 'T2', state: 'working' as const }),
   };
 }
 

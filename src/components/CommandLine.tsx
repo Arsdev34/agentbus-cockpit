@@ -5,6 +5,7 @@ import { formatElapsed } from '../data/liveStatus';
 import { programOf } from '../data/program';
 import { Button } from './Controls';
 import { Notice } from './Notice';
+import { STATE } from '../words';
 
 // The words under a command that ran past the end the API keeps.
 export const OUTPUT_KEPT = (bytes: number) => `The last 16 KiB of ${bytes.toLocaleString()} bytes.`;
@@ -24,7 +25,7 @@ export const CommandLine: React.FC<{ c: ApiCommand; onStop?: (id: string) => Pro
   const [stopping, setStopping] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    if (c.state !== 'running') return;
+    if (c.state !== 'working') return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [c.state]);
@@ -44,7 +45,7 @@ export const CommandLine: React.FC<{ c: ApiCommand; onStop?: (id: string) => Pro
   };
   const out = (c.output ?? '').replace(/\n$/, '');
   const lines = out === '' ? 0 : out.split('\n').length;
-  const ok = c.state === 'finished';
+  const ok = c.state === 'completed';
   const asked = Date.parse(c.created);
   return (
     <div className={`shell cmd${c.state === 'failed' ? ' failed' : ''}`} data-command={c.id} data-state={c.state}>
@@ -52,20 +53,20 @@ export const CommandLine: React.FC<{ c: ApiCommand; onStop?: (id: string) => Pro
         {/* The program, where an agent row has its agent; the whole line is on hover. */}
         <span className="cmd-agent" title={c.line}>
           <span className="asked-agent">{programOf(c.line).name}</span>
-          {c.state === 'running' && <> · <span className="cmd-verb">{programOf(c.line).verb}</span></>}
-          {c.state === 'queued' && <> · <span className="cmd-verb">queued</span></>}
+          {c.state === 'working' && <> · <span className="cmd-verb">{programOf(c.line).verb}</span></>}
+          {c.state === 'submitted' && <> · <span className="cmd-verb">{STATE.submitted}</span></>}
         </span>
         <code className="sh-line" title={c.line}>
-          {c.state === 'running' && <i className="spin run-spin" aria-hidden />}$ {shortLine(c.line)}
+          {c.state === 'working' && <i className="spin run-spin" aria-hidden />}$ {shortLine(c.line)}
         </code>
-        {c.state === 'running' && (
+        {c.state === 'working' && (
           <span className="sh-exit run cmd-time" title={SINCE_ASKED}>
             {isNaN(asked) ? '' : formatElapsed(now - asked)}
           </span>
         )}
         {ended && (
           <span className={`sh-exit ${ok ? 'ok' : 'bad'}`}>
-            {ok ? '✓' : c.state === 'stopped' ? '■' : '✕'} {commandEnd(c)}
+            {ok ? '✓' : c.state === 'canceled' ? '■' : '✕'} {commandEnd(c)}
           </span>
         )}
         {ended && c.duration_ms !== undefined && (
@@ -162,8 +163,8 @@ export const CommandsTable: React.FC<{
                   </code>
                 </td>
                 <td className={`cmd-task${taskOf?.(c.workspace) ? '' : ' dim'}`}>{taskOf?.(c.workspace) ?? c.session}</td>
-                <td className="cmd-state" title={c.state === 'running' ? SINCE_ASKED : undefined}>
-                  {c.state === 'running' ? (
+                <td className="cmd-state" title={c.state === 'working' ? SINCE_ASKED : undefined}>
+                  {c.state === 'working' ? (
                     <>
                       <i className="spin run-spin" aria-hidden /> running · <RunTime since={c.created} />
                     </>

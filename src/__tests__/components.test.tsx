@@ -179,12 +179,12 @@ describe('ConvoColumn', () => {
       ev({ kind: 'run.ended', session: 'st', turn: 'D', hold: 'h2', exit_code: 0 }),
     ];
     const s = await sessionFrom(events, 'st');
-    expect(s.turnsList.map((t) => t.state)).toEqual(['running', 'failed', 'finished']);
+    expect(s.turnsList.map((t) => t.state)).toEqual(['working', 'failed', 'completed']);
 
     const r = await render(<ConvoColumn session={s} selectedTurn={null} onSelectTurn={() => {}} />);
     // A finished turn shows no state in the conversation; the others do.
     const shown = Array.from(r.container.querySelectorAll('.tb-state')).map((x) => x.textContent);
-    expect(shown).toEqual(['running', 'failed']);
+    expect(shown).toEqual(['working', 'failed']);
     expect(r.container.querySelector('.tb-state.bad')!.textContent).toBe('failed');
     r.unmount();
   });
@@ -197,7 +197,7 @@ describe('ConvoColumn turns not yet opened', () => {
     sessionId: 'lst',
     startedAt: '2026-11-06T09:00:00Z',
     prompt: `prompt ${n}`,
-    state: 'finished',
+    state: 'completed',
     usage: null,
     costUsd: null,
     costComplete: true,

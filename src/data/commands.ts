@@ -11,8 +11,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Turn } from '../types';
 import { ApiCommand, ApiOn, QueueSource } from './jobs';
+import { turnAtWork } from './turnState';
+import { STATE } from '../words';
 
-// How often a queued or running command is read again.
+// How often a submitted or working command is read again.
 export const COMMAND_POLL_MS = 5000;
 
 export function isCommandId(id: string | undefined): id is string {
@@ -20,7 +22,7 @@ export function isCommandId(id: string | undefined): id is string {
 }
 
 export function commandEnded(c: Pick<ApiCommand, 'state'>): boolean {
-  return c.state !== 'queued' && c.state !== 'running';
+  return c.state !== 'submitted' && !turnAtWork(c.state);
 }
 
 // The command ids the ons name, in their order, once each.
@@ -126,7 +128,7 @@ export function turnCommand(t: Turn): ApiCommand {
   return {
     id: t.id,
     line: t.prompt,
-    state: t.stopped ? 'stopped' : t.state,
+    state: t.stopped ? 'canceled' : t.state,
     session: t.sessionId,
     turn: t.id,
     workspace: '',
@@ -151,8 +153,8 @@ export function bangLine(text: string): string | null {
 
 // How a command ended, in a few words.
 export function commandEnd(c: ApiCommand): string {
-  if (c.state === 'finished') return 'exit 0';
-  if (c.state === 'stopped') return 'stopped';
+  if (c.state === 'completed') return 'exit 0';
+  if (c.state === 'canceled') return STATE.canceled;
   if (c.timed_out || c.reason === 'timeout') return c.timeout_minutes ? `timed out after ${c.timeout_minutes} min` : 'timed out';
   if (c.reason === 'runner_lost') return 'its runner was lost';
   if (c.reason === 'runner_stopped') return 'its runner stopped';

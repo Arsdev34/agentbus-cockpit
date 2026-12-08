@@ -48,6 +48,7 @@ import { Compaction, Policy, SettingsInfo, Versioned } from './settings';
 import { COMMAND_KINDS, shellRun } from './shell';
 import { ApiTurn } from './jobs';
 import { extractCleanPrompt, turnDetail, turnOrigin } from './turns';
+import { stateWordOf, turnOver, turnState, withTurnState } from './turnState';
 
 export interface LiveDataSourceConfig {
   baseUrl?: string; // defaults to http://127.0.0.1:8787
@@ -105,9 +106,10 @@ interface KeptTurns {
   next: number | null;
 }
 
-// A page's rows without the turns still queued.
+// A page's rows without the turns still submitted, each state under its A2A
+// name.
 function started(rows: ApiTurn[] | undefined): ApiTurn[] {
-  return (rows ?? []).filter((t) => t.state !== 'queued');
+  return (rows ?? []).map(withTurnState).filter((t) => t.state !== 'submitted');
 }
 
 function turnRow(t: ApiTurn, n: number): Turn {
@@ -136,7 +138,7 @@ function turnRow(t: ApiTurn, n: number): Turn {
     error: turnError((t as { error?: unknown }).error),
     exitCode: typeof t.exit_code === 'number' ? t.exit_code : undefined,
     outputBytes: typeof t.output_bytes === 'number' ? t.output_bytes : undefined,
-    stopped: t.stopped === true || t.state === 'stopped' || undefined,
+    stopped: t.stopped === true || t.state === 'canceled' || undefined,
     discarded: t.discarded === true || undefined,
     outcome: t.outcome,
     usage: t.usage ?? null,
@@ -232,6 +234,8 @@ export class LiveDataSource implements DataSource {
             ...s,
             title: s.title || s.id,
             archived: isClosed((s as { archived?: unknown }).archived) || undefined,
+            // The latest turn's state, for display only, under its A2A name.
+            state: turnState(s.state),
           });
         }
         if (data.next_before === null || data.next_before === undefined) break;
@@ -447,12 +451,13 @@ export class LiveDataSource implements DataSource {
     const params = new URLSearchParams({ session });
     const res = await fetch(`${this.baseUrl}/api/v0/turns/${encodeURIComponent(turn)}?${params}`, { headers: this.headers() });
     if (!res.ok) throw new Error(await apiError(res));
-    const t = ((await res.json()) as { turn?: ApiTurn }).turn;
-    if (!t) return { ended: false, failed: false };
-    const ended = t.state === 'finished' || t.state === 'failed' || t.state === 'stopped';
+    const raw = ((await res.json()) as { turn?: ApiTurn }).turn;
+    if (!raw) return { ended: false, failed: false };
+    const t = withTurnState(raw);
+    const ended = turnOver(t.state);
     const started = !!t.started_seq;
-    const failed = ended && !started && t.state !== 'finished';
-    const why = t.error || (t.state === 'stopped' ? 'stopped before it started' : `the turn ${t.state}`);
+    const failed = ended && !started && t.state !== 'completed';
+    const why = t.error || (t.state === 'canceled' ? 'stopped before it started' : `the turn ${stateWordOf(t.state)}`);
     return { ended, failed, why: failed ? why : undefined };
   }
 
@@ -1155,7 +1160,7 @@ export class LiveDataSource implements DataSource {
   }
 
   private async post(path: string, body: unknown): Promise<Started> {
-    return this.send('POST', path, body);
+    return withTurnState(await this.send<Started>('POST', path, body));
   }
 
   private async send<T>(method: string, path: string, body: unknown): Promise<T> {

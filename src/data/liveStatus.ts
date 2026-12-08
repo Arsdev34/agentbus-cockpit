@@ -20,9 +20,9 @@ export type LiveState =
   | 'tools' // one or more tool calls are open
   | 'agent' // nothing is open: the agent works between steps
   | 'finishing' // the last reply is in, the agent has not exited
-  | 'finished'
+  | 'completed' // the turn's end states, with A2A's names
   | 'failed'
-  | 'stopped';
+  | 'canceled';
 
 export interface LiveStatus {
   state: LiveState;
@@ -371,20 +371,20 @@ export function liveStatus(rawEvents: CockpitEvent[], now: number, agent?: strin
   const ended = (state: LiveState, end: CockpitEvent, why?: string): LiveStatus => {
     const endedMs = ms(end.time);
     const elapsedMs = Math.max(0, endedMs - startedMs);
-    const parts: string[] = [STATE[state as 'finished' | 'stopped' | 'failed']];
+    const parts: string[] = [STATE[state as 'completed' | 'canceled' | 'failed']];
     if (why) parts.push(why);
     parts.push(formatDuration(elapsedMs));
     const c = formatCost(cost.usd, cost.complete);
-    if (c && state === 'finished') parts.push(c);
+    if (c && state === 'completed') parts.push(c);
     return { ...base, state, running: false, line: parts.join(' · '), sinceMs: endedMs, endedMs, elapsedMs };
   };
 
   if (opened && closed) {
-    if (closed.stopped === true) return ended('stopped', closed);
-    if (closed.exit_code === 0 && !closed.error) return ended('finished', closed);
+    if (closed.stopped === true) return ended('canceled', closed);
+    if (closed.exit_code === 0 && !closed.error) return ended('completed', closed);
     return ended('failed', closed, failure(closed, modelCalls.map((p) => p.responded)));
   }
-  if (!opened && completed) return ended('finished', completed);
+  if (!opened && completed) return ended('completed', completed);
 
   const elapsedMs = Math.max(0, now - startedMs);
   const open = (state: LiveState, what: string, sinceMs: number, call?: number): LiveStatus => ({

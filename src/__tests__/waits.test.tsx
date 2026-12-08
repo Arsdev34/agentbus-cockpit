@@ -23,7 +23,7 @@ function turn(fields: Partial<Turn> = {}): Turn {
     prompt: 'run the long test',
     agent: 'claude',
     agentId: 'claude',
-    state: 'finished',
+    state: 'completed',
     usage: null,
     costUsd: null,
     costComplete: true,
@@ -51,7 +51,7 @@ afterEach(() => {
 describe('a message queued behind nothing', () => {
   it('waits on a steady clock: the events clock learning an offset does not move it', async () => {
     vi.useFakeTimers();
-    const onSend = vi.fn(async () => ({ session: 'p', turn: 't_q', state: 'queued' as const }));
+    const onSend = vi.fn(async () => ({ session: 'p', turn: 't_q', state: 'submitted' as const }));
     const r = await render(
       <ConvoColumn session={session([turn()])} resumable selectedTurn={null} onSelectTurn={() => {}} onSend={onSend} />
     );
@@ -76,7 +76,7 @@ describe('a message queued behind nothing', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RUNNER_WAIT_MS - 1500);
     });
-    expect(state()).toBe('queued · waiting for a runner');
+    expect(state()).toBe('submitted · waiting for a runner');
     r.unmount();
   });
 });
@@ -105,7 +105,7 @@ describe('a turn whose reply is in, waiting on one long tool call', () => {
   it('says what it waits on, in full, and for how long, not a bare "finishing"', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse(at(6)) + 12 * 60_000);
-    const running = turn({ state: 'running', reply: 'Started the tests.' } as Partial<Turn>);
+    const running = turn({ state: 'working', reply: 'Started the tests.' } as Partial<Turn>);
     const r = await render(
       <ConvoColumn session={session([running])} selectedTurn={null} onSelectTurn={() => {}} live={{ turn: 'T1', events }} />
     );

@@ -29,7 +29,7 @@ function mixed(session = 's1'): CockpitEvent[] {
 function source(events: CockpitEvent[]) {
   const base = liveReplay(events);
   const resumable = <T extends { resumable?: boolean }>(list: T[]) => list.map((s) => ({ ...s, resumable: true }));
-  const sendMessage = vi.fn(async (id: string) => ({ session: id, turn: 'Tnext', state: 'running' as const }));
+  const sendMessage = vi.fn(async (id: string) => ({ session: id, turn: 'Tnext', state: 'working' as const }));
   const src: DataSource = {
     ...base.source,
     getSessions: async () => resumable(await base.source.getSessions()),

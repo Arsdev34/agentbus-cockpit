@@ -36,9 +36,9 @@ describe('asked work from the ons', () => {
     sess('d1'),
   ];
   const turns = [
-    apiTurn('tb1', 'b1', 'running', { started: '2026-11-26T10:00:00Z' }),
-    apiTurn('tr1', 'r1', 'queued', { kind: 'review' }),
-    apiTurn('td1', 'd1', 'finished'),
+    apiTurn('tb1', 'b1', 'working', { started: '2026-11-26T10:00:00Z' }),
+    apiTurn('tr1', 'r1', 'submitted', { kind: 'review' }),
+    apiTurn('td1', 'd1', 'completed'),
   ];
   const byId = (id: string) => turns.find((t) => t.id === id);
   const ofSession = (s: string) => turns.filter((t) => t.session === s);
@@ -53,8 +53,8 @@ describe('asked work from the ons', () => {
   it('shows each turn under every session an on delivers it to, once each', () => {
     const forNew = askedWork(sessions, 'c_new', ofSession, ons, byId);
     expect(forNew.map((w) => [w.id, w.turn, w.state])).toEqual([
-      ['b1', 'tb1', 'running'],
-      ['r1', 'tr1', 'queued'],
+      ['b1', 'tb1', 'working'],
+      ['r1', 'tr1', 'submitted'],
     ]);
     expect(forNew[0].by).toBe('T_new');
     expect(forNew[0].sinceMs).toBe(Date.parse('2026-11-26T10:00:00Z'));
@@ -106,7 +106,7 @@ describe('every answer from the single turn', () => {
 
   it('the chat shows each answer without the turn being opened', async () => {
     const t = {
-      id: 'T1', turnNumber: 1, sessionId: 's', startedAt: '2026-11-26T14:50:00Z', prompt: 'pick', agent: 'claude', state: 'finished',
+      id: 'T1', turnNumber: 1, sessionId: 's', startedAt: '2026-11-26T14:50:00Z', prompt: 'pick', agent: 'claude', state: 'completed',
       usage: null, costUsd: null, costComplete: true, reply: 'the build finished',
       answers: [
         { text: 'the table', time: '2026-11-26T14:56:49Z' },
@@ -128,7 +128,7 @@ describe('Close with a 202 reply', () => {
   it('keeps the row Closing… and reads again soon, then goes once the record says closed', async () => {
     vi.useFakeTimers({ toFake: ['setInterval'] });
     let rows = open;
-    const a: WorkspacesApi = { list: vi.fn(async () => rows), close: vi.fn(async (): Promise<CloseState> => ({ state: 'queued' })) };
+    const a: WorkspacesApi = { list: vi.fn(async () => rows), close: vi.fn(async (): Promise<CloseState> => ({ state: 'submitted' })) };
     const r = await render(<MachinesView runners={runners} error={null} onBack={() => {}} workspaces={a} />);
     await flush();
     await click(r.container.querySelector('.ws-close'));
@@ -145,7 +145,7 @@ describe('Close with a 202 reply', () => {
 
   it('a close that never runs is said, with Close to ask again, not Closing… for ever', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'Date'] });
-    const a: WorkspacesApi = { list: vi.fn(async () => open), close: vi.fn(async (): Promise<CloseState> => ({ state: 'queued' })) };
+    const a: WorkspacesApi = { list: vi.fn(async () => open), close: vi.fn(async (): Promise<CloseState> => ({ state: 'submitted' })) };
     const r = await render(<MachinesView runners={runners} error={null} onBack={() => {}} workspaces={a} />);
     await flush();
     await click(r.container.querySelector('.ws-close'));
@@ -171,10 +171,10 @@ describe('asked work from an on over a whole session (0.6.8)', () => {
     sess('k1', { title: 'nightly' }),
   ];
   const turns = [
-    apiTurn('tb1', 'b1', 'finished', { number: 1, asked: '2026-11-27T09:00:00Z' }),
-    apiTurn('tb2', 'b1', 'running', { number: 2, asked: '2026-11-27T10:00:00Z', started: '2026-11-27T10:00:01Z' }),
-    apiTurn('tb3', 'b1', 'queued', { number: 3, asked: '2026-11-27T10:01:00Z', ahead: 1 }),
-    apiTurn('tk1', 'k1', 'running', { started: '2026-11-27T10:02:00Z' }),
+    apiTurn('tb1', 'b1', 'completed', { number: 1, asked: '2026-11-27T09:00:00Z' }),
+    apiTurn('tb2', 'b1', 'working', { number: 2, asked: '2026-11-27T10:00:00Z', started: '2026-11-27T10:00:01Z' }),
+    apiTurn('tb3', 'b1', 'submitted', { number: 3, asked: '2026-11-27T10:01:00Z', ahead: 1 }),
+    apiTurn('tk1', 'k1', 'working', { started: '2026-11-27T10:02:00Z' }),
   ];
   const byId = (id: string) => turns.find((t) => t.id === id);
   const ofSession = (s: string) => turns.filter((t) => t.session === s);
@@ -183,12 +183,12 @@ describe('asked work from an on over a whole session (0.6.8)', () => {
     const ons: ApiOn[] = [{ id: 'on_s', event: 'turn.completed', filter: { session: 'b1' }, session: 'c1', by: { session: 'c1', turn: 'T1' } }];
     const work = askedWork(sessions, 'c1', ofSession, ons, byId);
     expect(work.map((w) => [w.id, w.turn, w.state])).toEqual([
-      ['b1', 'tb2', 'running'],
-      ['b1', 'tb3', 'queued'],
+      ['b1', 'tb2', 'working'],
+      ['b1', 'tb3', 'submitted'],
     ]);
     expect(work.every((w) => w.title === 'Build the export button' && w.by === 'T1')).toBe(true);
-    expect(work[1].behind).toEqual({ turn: 'tb2', number: 2, state: 'running' });
-    expect(askedLine(work[1], 'Codex', false, false, Date.now())).toBe('Codex queued · behind turn 2, running');
+    expect(work[1].behind).toEqual({ turn: 'tb2', number: 2, state: 'working' });
+    expect(askedLine(work[1], 'Codex', false, false, Date.now())).toBe('Codex submitted · behind turn 2, working');
     // Another session waits on nothing.
     expect(askedWork(sessions, 'k1', ofSession, ons, byId)).toEqual([]);
   });
@@ -205,7 +205,7 @@ describe('asked work from an on over a whole session (0.6.8)', () => {
 
   it('a session whose turns have all ended shows nothing', () => {
     const ons: ApiOn[] = [{ id: 'on_s', event: 'turn.completed', filter: { session: 'b1' }, session: 'c1' }];
-    const ended = (s: string): ApiTurn[] => ofSession(s).map((t) => ({ ...t, state: 'finished' }) as ApiTurn);
+    const ended = (s: string): ApiTurn[] => ofSession(s).map((t) => ({ ...t, state: 'completed' }) as ApiTurn);
     expect(askedWork(sessions, 'c1', ended, ons, byId)).toEqual([]);
   });
 });

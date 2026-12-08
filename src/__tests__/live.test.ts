@@ -104,7 +104,7 @@ describe('LiveDataSource', () => {
     expect(t2.durationMs).toBe(7000);
     expect(t2.costComplete).toBe(false);
     expect(t2.outcome).toBe('finished');
-    expect(t3.state).toBe('running');
+    expect(t3.state).toBe('working');
     expect(t3.durationMs).toBeUndefined();
     expect(t3.usage).toBeNull();
     expect(t3.detail).toBeUndefined();
@@ -196,7 +196,7 @@ describe('LiveDataSource', () => {
       })
     );
     const list = await new LiveDataSource({ baseUrl: BASE }).getTurns('abc');
-    expect(list.turns.map((t) => [t.id, t.state])).toEqual([['T2', 'running']]);
+    expect(list.turns.map((t) => [t.id, t.state])).toEqual([['T2', 'working']]);
     expect(list.older).toBe(true);
   });
 

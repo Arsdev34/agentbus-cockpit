@@ -199,7 +199,7 @@ describe('the picked machine', () => {
       { name: 'agy', found: false, login: 'unknown', reason: 'not_installed' },
     ],
   };
-  const turn = (t: Partial<ApiTurn>): ApiTurn => ({ id: 't', session: 's', agent: 'claude', folder: '', prompt: '', state: 'queued', ...t });
+  const turn = (t: Partial<ApiTurn>): ApiTurn => ({ id: 't', session: 's', agent: 'claude', folder: '', prompt: '', state: 'submitted', ...t });
 
   it('shows the first machine, and another on a click, with only what it reported', async () => {
     const r = await render(<MachinesView runners={[full, runners[1], runners[2]]} error={null} />);
@@ -304,8 +304,8 @@ describe('the picked machine', () => {
     const turns = [
       turn({ id: 'q1', session: 's1', prompt: 'MUST NOT RENDER', ahead: 2, asked: new Date(Date.now() - 120_000).toISOString() }),
       turn({ id: 'q2', session: 's2', prompt: 'MUST NOT RENDER', ahead: 0 }),
-      turn({ id: 'r1', session: 's1', prompt: 'MUST NOT RENDER', state: 'running', number: 3 }),
-      turn({ id: 'f1', session: 's1', prompt: 'MUST NOT RENDER', state: 'finished' }),
+      turn({ id: 'r1', session: 's1', prompt: 'MUST NOT RENDER', state: 'working', number: 3 }),
+      turn({ id: 'f1', session: 's1', prompt: 'MUST NOT RENDER', state: 'completed' }),
     ];
     const titleOf = (s: string) => (s === 's1' ? 'The login fix' : undefined);
     const r = await render(<MachinesView runners={runners} error={null} queue={{ turns, error: null, titleOf }} />);

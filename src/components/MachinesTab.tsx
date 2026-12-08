@@ -1,6 +1,7 @@
 import { CommandsTable } from './CommandLine';
 import { commandEnded } from '../data/commands';
 import { ApiCommand, ApiTurn } from '../data/jobs';
+import { turnAtWork } from '../data/turnState';
 import type { WorkspaceOutcome } from '../data/outcome';
 import React, { useEffect, useState } from 'react';
 import { CloseState, PendingMachine, RunnerInfo, WorkspaceRow } from '../types';
@@ -621,8 +622,8 @@ const RunnerDetail: React.FC<{
 // groups, each under its heading.
 const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined } }> = ({ queue }) => {
   if (!queue) return <p className="empty rn-queue-all">This service keeps no queue.</p>;
-  const waiting = queue.turns.filter((t) => t.state === 'queued');
-  const running = queue.turns.filter((t) => t.state === 'running');
+  const waiting = queue.turns.filter((t) => t.state === 'submitted');
+  const running = queue.turns.filter((t) => turnAtWork(t.state));
   // A queue view is built from GET /turns, which carries facts only. It names
   // a turn by its session (its title from GET /sessions where the cockpit has
   // it, else the id) and its agent, never the turn's prompt or reply.

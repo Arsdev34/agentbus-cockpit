@@ -59,7 +59,7 @@ const nothing: ApplyPreview = { session: 'c1', isolated: true, unapplied: false,
 const diff: TurnDiff = {
   turn: 'T1',
   session: 'c1',
-  state: 'finished',
+  state: 'completed',
   files: { isolated: true, count: 1 },
   model_calls: { count: 1 },
   tools: { count: 1 },
@@ -686,7 +686,7 @@ describe("A turn's Changes tab", () => {
       getTurns: async (id: string) => {
         const list = await lr.replay().getTurns(id);
         return settledRef.v
-          ? { ...list, seq: (list.seq ?? 0) + 1, turns: list.turns.map((t) => (t.id === 'T1' ? { ...t, state: 'finished' as const } : t)) }
+          ? { ...list, seq: (list.seq ?? 0) + 1, turns: list.turns.map((t) => (t.id === 'T1' ? { ...t, state: 'completed' as const } : t)) }
           : list;
       },
     };

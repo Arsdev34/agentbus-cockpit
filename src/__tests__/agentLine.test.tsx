@@ -10,11 +10,11 @@ import { flush, render, unmountAll } from './helpers';
 afterEach(() => unmountAll());
 
 describe('the agent line', () => {
-  it('names harness, model and access as the API gives them', () => {
+  it('names harness, model and access, one label per access kind', () => {
     const a = { id: 'a1', name: 'x', harness: 'claude', access: 'subscription' } as SavedAgent;
-    expect(agentLine(a)).toBe('Claude Code · default model · subscription');
+    expect(agentLine(a)).toBe('Claude Code · default model · Subscription');
     expect(agentLine({ ...a, harness: 'opencode', access: 'openrouter', model: 'deepseek/deepseek-v4.1-flash' } as SavedAgent)).toBe(
-      'OpenCode · deepseek/deepseek-v4.1-flash · OpenRouter'
+      'OpenCode · deepseek/deepseek-v4.1-flash · OpenRouter key'
     );
     expect(agentLine({ ...a, access: 'xai' } as SavedAgent)).toBe('Claude Code · default model · xai');
   });

@@ -178,9 +178,9 @@ describe('Notice, Loading and the words', () => {
 
   it('says every state in one lowercase word', () => {
     expect(stateLabel({ state: 'failed' })).toBe('failed');
-    expect(stateLabel({ state: 'running' })).toBe('running');
-    expect(stateLabel({ state: 'finished', stopped: true })).toBe('stopped');
-    expect(stateLabel({ state: 'finished' })).toBe('finished');
+    expect(stateLabel({ state: 'working' })).toBe('working');
+    expect(stateLabel({ state: 'completed', stopped: true })).toBe('canceled');
+    expect(stateLabel({ state: 'completed' })).toBe('completed');
     for (const w of Object.values(STATE)) expect(w).toBe(w.toLowerCase());
     expect(toolStateLabel({ tool_error: false })).toBe('ok');
     expect(toolStateLabel({ tool_error: true })).toBe('failed');

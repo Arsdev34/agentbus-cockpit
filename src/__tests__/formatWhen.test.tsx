@@ -49,7 +49,7 @@ describe('the turn footer', () => {
       prompt: 'hi',
       agent: 'claude',
       agentId: 'claude',
-      state: 'finished',
+      state: 'completed',
       reply: 'done',
       usage: null,
       costUsd: null,
@@ -70,7 +70,7 @@ describe('the turn footer', () => {
   });
 
   it('shows no time for a turn that has not ended', async () => {
-    const r = await render(<ConvoColumn session={session({ state: 'running', reply: undefined })} selectedTurn={null} onSelectTurn={() => {}} />);
+    const r = await render(<ConvoColumn session={session({ state: 'working', reply: undefined })} selectedTurn={null} onSelectTurn={() => {}} />);
     expect(r.container.querySelector('.tb-stat time')).toBeNull();
   });
 });

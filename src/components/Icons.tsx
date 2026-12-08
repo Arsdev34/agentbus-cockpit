@@ -1,5 +1,6 @@
 import React from 'react';
 import { WorkspaceMode } from '../types';
+import { stateTone, stateWord, TurnState } from '../data/turnState';
 import {
   ArrowDown,
   Check,
@@ -7,6 +8,12 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  CirclePause,
+  CircleStop,
+  CircleX,
   Copy,
   FileDiff,
   LayoutGrid,
@@ -94,20 +101,47 @@ export const MODE_TIP: Record<'copy' | 'sandbox', string> = {
   sandbox: 'Sandbox: runs in a copy of the folder, under your permission rules; apply its changes when ready',
 };
 
+// A turn's state as one small icon, with A2A's names. The word is only its
+// tooltip and label, so the mark stays quiet.
+const STATE_ICON: Record<TurnState, React.ComponentType<{ size?: number; strokeWidth?: number; 'aria-hidden'?: 'true' }>> = {
+  submitted: CircleDashed,
+  working: CircleDot,
+  'waiting-for-approval': CirclePause,
+  completed: CircleCheck,
+  failed: CircleX,
+  canceled: CircleStop,
+};
+
+export const TurnStateIcon: React.FC<{ state: TurnState }> = ({ state }) => {
+  const Icon = STATE_ICON[state];
+  const word = stateWord(state);
+  return (
+    <span className={`s-ic turn-state ${stateTone(state)}`} data-state={state} title={word} aria-label={word}>
+      <Icon size={13} strokeWidth={1.8} aria-hidden="true" />
+    </span>
+  );
+};
+
 // One slot for a session's status marks, right after its name, the same in the
-// list card and the conversation header: the running dot (as today), a shield
-// for a session that runs in a copy of the folder (Copy or Sandbox, each named
-// as it is; Direct has none), and a lock when it is archived or closed. Each
-// has its own tooltip. Colour and size are the muted tokens.
-export const SessionStatus: React.FC<{ running?: boolean; mode?: WorkspaceMode; lock?: string | null }> = ({
-  running,
-  mode,
-  lock,
-}) => {
-  if (!running && (!mode || mode === 'direct') && !lock) return null;
+// list card and the conversation header: the running dot (as today), the
+// latest turn's state, a shield for a session that runs in a copy of the
+// folder (Copy or Sandbox, each named as it is; Direct has none), and a lock
+// when it is archived or closed. Each has its own tooltip. Colour and size are
+// the muted tokens.
+export const SessionStatus: React.FC<{
+  running?: boolean;
+  mode?: WorkspaceMode;
+  lock?: string | null;
+  // The latest turn's state, when the service sends one. While the running
+  // dot shows, "working" says nothing more and is left out.
+  state?: TurnState;
+}> = ({ running, mode, lock, state }) => {
+  const shown = state && !(running && state === 'working') ? state : undefined;
+  if (!running && (!mode || mode === 'direct') && !lock && !shown) return null;
   return (
     <span className="s-icons">
       {running ? <i className="live" title="Running" aria-label="Running" /> : null}
+      {shown ? <TurnStateIcon state={shown} /> : null}
       {mode && mode !== 'direct' ? (
         <span className="s-ic s-sandbox" title={MODE_TIP[mode]} aria-label={mode === 'sandbox' ? 'Sandbox' : 'Copy'}>
           <ShieldIcon />

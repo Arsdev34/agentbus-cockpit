@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Button, Combo, Seg, Select } from "./Controls";
 import { Dialog, DialogActions } from "./Dialog";
 import { Loading, Notice } from "./Notice";
-import { harnessName, PRODUCT } from "../words";
+import { accessLabel, harnessName, PRODUCT } from "../words";
 import { AccessOption, AgentFields, Harness, ModelList, RunnerInfo, SavedAgent } from "../types";
 import { CardHead } from "./ConnectStep";
 import { APIKey, KeysApi, OpenRouterKey, vendorKeys } from "./OpenRouterKey";
@@ -39,20 +39,15 @@ interface AgentsDialogProps {
 }
 
 // What a harness, an access and a model are called on screen.
-// An access the cockpit does not name (a provider, such as xai) shows as the
-// API gives it; a missing one shows as nothing.
+// An access is named by accessLabel, the same for every harness; one the
+// cockpit does not name (a provider, such as xai) shows as the API gives it;
+// a missing one shows as nothing.
 export const accessText = (a: { access?: string; key_env?: string }): string =>
   !a.access
     ? ""
-    : a.access === "subscription"
-    ? "subscription"
-    : a.access === "openrouter"
-      ? a.key_env && a.key_env !== "OPENROUTER_API_KEY"
-        ? `OpenRouter · ${a.key_env}`
-        : "OpenRouter"
-      : a.access === "api"
-        ? "API key"
-        : a.access;
+    : a.access === "openrouter" && a.key_env && a.key_env !== "OPENROUTER_API_KEY"
+      ? `${accessLabel(a.access)} · ${a.key_env}`
+      : accessLabel(a.access);
 
 export function agentLine(a: SavedAgent, harnesses?: Harness[]): string {
   const h = harnesses?.find((x) => x.name === a.harness);
@@ -68,6 +63,8 @@ interface FormState {
   name: string;
   // The person typed a name: it no longer follows harness and model.
   named: boolean;
+  // What the agent is for, in a few words. Optional.
+  description: string;
 }
 
 // holdsModel is whether an agent can be made on a harness: some access
@@ -105,6 +102,7 @@ function freshForm(harnesses: Harness[]): FormState {
     keyEnv: "",
     name: "",
     named: false,
+    description: "",
   };
   f.name = autoName(f, harnesses);
   return f;
@@ -118,6 +116,7 @@ function formOf(a: SavedAgent): FormState {
     keyEnv: a.key_env ?? "",
     name: a.name,
     named: true,
+    description: a.description ?? "",
   };
 }
 
@@ -254,6 +253,10 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       access: f.access,
     };
     if (f.model.trim()) out.model = f.model.trim();
+    // On an edit an empty description is sent, so it clears a stored one;
+    // a new agent sends one only when given.
+    const description = f.description.trim();
+    if (description || editing) out.description = description;
     // An agent saved before keys were pasted in Settings keeps the variable
     // it names; the form has no field for one.
     if (f.access === "openrouter" && f.keyEnv.trim())
@@ -349,8 +352,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                     .filter((x) => !x.disabled || x.kind === form.access)
                     .map((x) => ({
                       value: x.kind,
-                      // Settings says whose API key; here the choice is only "API key".
-                      label: x.kind === "api" ? "API key" : x.label,
+                      // One label per access kind, the same for every harness.
+                      label: accessLabel(x.kind, x.label),
                       disabled: !!x.disabled,
                     }))}
                   onChange={(v) => update({ access: v })}
@@ -454,6 +457,18 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                   spellCheck={false}
                   autoComplete="off"
                 />
+              </label>
+              <label>
+                <span>Description</span>
+                <input
+                  name="description"
+                  type="text"
+                  value={form.description}
+                  onChange={(e) => update({ description: e.target.value })}
+                  maxLength={500}
+                  autoComplete="off"
+                />
+                <span className="nd-note">What the agent is for, in a few words.</span>
               </label>
               {stale && !busy && (
                 <Notice kind="warn" className="ad-stale" role="status">

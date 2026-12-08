@@ -111,7 +111,7 @@ describe('live status on screen', () => {
     const extra: Partial<DataSource> = {
       getTurns: async (id) => {
         const list = await live.replay().getTurns(id);
-        return jobEnded ? list : { ...list, turns: list.turns.map((t) => ({ ...t, state: 'running', endedAt: undefined })) };
+        return jobEnded ? list : { ...list, turns: list.turns.map((t) => ({ ...t, state: 'working', endedAt: undefined })) };
       },
       queuedTurn: async (_session, turn) => {
         reads.push(turn);
@@ -157,7 +157,7 @@ describe('live status on screen', () => {
     await flush();
     expect(q(r, '#convo .m-live')).toBeNull();
     expect(q(r, '#sessions .s-live')).toBeNull();
-    expect(text(r, '#convo .tb .tb-state')).toBe('running');
+    expect(text(r, '#convo .tb .tb-state')).toBe('working');
     r.unmount();
   });
 });

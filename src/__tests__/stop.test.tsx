@@ -207,7 +207,7 @@ describe('The Stop button', () => {
     await svc.push(ev({ session: 's1', kind: 'run.ended', turn: 'T1', hold: 'h1', exit_code: 143, stopped: true }));
     await settle();
     const state = footState(r)!;
-    expect(state.textContent).toBe('stopped');
+    expect(state.textContent).toBe('canceled');
     expect(state.classList.contains('bad')).toBe(false);
     expect(goBtn(r).textContent).toBe('Send');
     expect(r.container.querySelector('#c-reply .form-error')).toBeNull();
@@ -260,7 +260,7 @@ describe('The Stop button', () => {
     expect((replay as DataSource).stopTurn).toBeUndefined();
     const r = await render(<App dataSource={replay} />);
     await settle();
-    expect(footState(r)?.textContent).toBe('running');
+    expect(footState(r)?.textContent).toBe('working');
     expect(r.container.querySelector('#c-reply button.stop')).toBeNull();
     r.unmount();
   });
@@ -268,7 +268,7 @@ describe('The Stop button', () => {
   it('a recorded run.ended with stopped reads as stopped', () => {
     const events = [...runningTurn('s1'), ev({ session: 's1', kind: 'run.ended', turn: 'T1', hold: 'h1', exit_code: 143, stopped: true })];
     const [turn] = buildTurns('s1', events);
-    expect(turn.state).toBe('stopped');
+    expect(turn.state).toBe('canceled');
     expect(turn.stopped).toBe(true);
   });
 });
@@ -303,6 +303,6 @@ describe('LiveDataSource.stopTurn', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ store: 'st', seq: 2, turns: [turn], next_before: null })));
     const list = await new LiveDataSource({ baseUrl: BASE }).getTurns('s1');
     expect(list.turns[0].stopped).toBe(true);
-    expect(list.turns[0].state).toBe('stopped');
+    expect(list.turns[0].state).toBe('canceled');
   });
 });

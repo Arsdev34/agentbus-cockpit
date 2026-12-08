@@ -40,18 +40,34 @@ export function harnessName(harness: string, label?: string): string {
   return label || HARNESS_NAMES[harness] || harness;
 }
 
+// An access by its kind, the same for every harness. The service's own label
+// (GET /api/v0/harnesses) differs by harness ("Claude Code's own login"), so it
+// is used only for a kind not named here, such as a provider like xai.
+const ACCESS_LABELS: Record<string, string> = {
+  subscription: 'Subscription',
+  openrouter: 'OpenRouter key',
+  api: 'API key',
+};
+
+export function accessLabel(kind: string, label?: string): string {
+  return ACCESS_LABELS[kind] ?? (label || kind);
+}
+
 // The state words: one lowercase word per state, the same on the session
 // card, the chat, the panel, the queue and the runners.
 export const STATE = {
   sending: 'sending…',
-  queued: 'queued',
+  // A turn's states, with A2A's names (data/turnState.ts).
+  submitted: 'submitted',
+  working: 'working',
+  'waiting-for-approval': 'waiting for approval',
+  completed: 'completed',
+  failed: 'failed',
+  canceled: 'canceled',
+  // The cockpit's own steps around them.
   starting: 'starting',
-  running: 'running',
   finishing: 'finishing',
   stopping: 'stopping…',
-  finished: 'finished',
-  stopped: 'stopped',
-  failed: 'failed',
   waiting: 'waiting',
   online: 'online',
   offline: 'offline',

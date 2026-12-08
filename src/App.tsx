@@ -31,7 +31,7 @@ import { addLiveEvent, LiveTurns, mergeLive, noteEventTime } from './data/liveSt
 import { workspaceTasks } from './data/workspaceTasks';
 import { keepRows, turnTotal } from './data/turnRows';
 import { askedWork } from './data/askedWork';
-import { LiveThreadStatus, STATUS_CHANGED, statusFromEvent, statusOf, withLiveStatus } from './data/threadStatus';
+import { turnAtWork } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
@@ -120,9 +120,9 @@ const SUBSCRIPTIONS_EVERY = 60_000;
 
 // Kinds that change a session's summary (agent, folder, open) as the service
 // computes it; on these, fetch the sessions again at once.
-// A thread's status (session.status_changed) is one of them: the row is read
-// again at once, so the list and the header show it with no poll.
-const SUMMARY_KINDS = new Set(['session.registered', 'run.started', 'run.ended', 'session.renamed', 'events.dropped', STATUS_CHANGED]);
+// A turn's start and end are among them: the row carries the latest turn's
+// state, so the list and the header show it with no poll.
+const SUMMARY_KINDS = new Set(['session.registered', 'run.started', 'run.ended', 'session.renamed', 'events.dropped', 'turn.started', 'turn.completed']);
 
 // Kinds that change a row of GET /api/v0/turns: a new turn, its end, its
 // cost and usage, its state, its model calls, model and reply. On these the
@@ -367,36 +367,35 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // source once it does).
   const [showArchived, setShowArchived] = useState(false);
   const [archivedOverride, setArchivedOverride] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  // The latest session.status_changed of each session: it shows at once, and
-  // stands until a row whose status_seq is newer replaces it.
-  const [liveStatuses, setLiveStatuses] = useState<ReadonlyMap<string, LiveThreadStatus>>(() => new Map());
   const sessions = useMemo(
     () =>
       (allSessions ?? []).map((s) => {
-        let row = withLiveStatus(s, liveStatuses.get(s.id));
+        let row = s;
         const ov = archivedOverride.get(s.id);
         if (ov !== undefined && !!row.archived !== ov) row = { ...row, archived: ov || undefined };
         return row;
       }),
-    [allSessions, archivedOverride, liveStatuses]
+    [allSessions, archivedOverride]
   );
-  // The list shows every thread of every agent, the ones another agent asked
-  // for (origin kind asked) too: all of them are the person's. It can be cut
-  // to one agent's threads (listAgent; null shows all). A thread is set aside
-  // only when archived: hidden from the default list and shown under "Show
-  // archived".
+  // The list shows only the sessions the person started. A session another
+  // session asked for (origin kind asked: ask_agent, review_turn, and a
+  // command from run_command) is reached from its asker, whose ask links to
+  // it; it is never in the top-level list. This is a view filter on the
+  // recorded origin: the full sessions set still backs selection, titles and
+  // the convo. The list can be cut to one agent's sessions (listAgent; null
+  // shows all). An archived session is hidden unless "Show archived" is on.
   const [listAgent, setListAgent] = useState<string | null>(null);
   // An agent removed while the list is cut to it: the list shows every agent
   // again, so it never stays empty behind a choice that is gone.
   useEffect(() => {
     if (listAgent !== null && savedAgents && !savedAgents.some((a) => a.id === listAgent)) setListAgent(null);
   }, [listAgent, savedAgents]);
-  const ofListAgent = (s: SessionSummary) => listAgent === null || s.first_agent_id === listAgent;
+  const ofListAgent = (s: SessionSummary) => s.origin?.kind !== 'asked' && (listAgent === null || s.first_agent_id === listAgent);
   const personSessions = useMemo(
     () => sessions.filter((s) => ofListAgent(s) && (showArchived || !s.archived)),
     [sessions, showArchived, listAgent]
   );
-  // How many of the listed threads are set aside, so the list offers the
+  // How many of the listed sessions are set aside, so the list offers the
   // "Show archived" toggle only when there is something behind it.
   const archivedCount = useMemo(() => sessions.filter((s) => ofListAgent(s) && s.archived).length, [sessions, listAgent]);
   // The work a session asked for (ask_agent, review_turn), from the recorded
@@ -404,15 +403,14 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // Its asking conversation shows one status line for each until its result
   // comes back.
   const askedOf = (sessionId: string) => askedWork(sessions, sessionId, queueView?.ofSession, queueView?.ons, queueView?.turnById);
-  // A delivered answer's facts for its reply card: the answering thread's
-  // status, and the ask it answers when the turn list has that turn (its
-  // message is reply_to): the thread's title when the ask opened it, else
+  // A delivered answer's facts for its reply card: the ask it answers when
+  // the turn list has that turn (its message is reply_to): the thread's title when the ask opened it, else
   // its turn's number.
   const replyFacts = (o: TurnOrigin) => {
     const child = o.session ? sessions.find((s) => s.id === o.session) : undefined;
     const askTurn = o.session && o.replyTo ? queueView?.ofSession(o.session).find((t) => t.message === o.replyTo) : undefined;
     const ask = askTurn ? (askTurn.number === 1 && child?.title ? child.title : askTurn.number ? `its turn ${askTurn.number}` : undefined) : undefined;
-    return { status: statusOf(child), unanswered: child?.unanswered, ask };
+    return { ask };
   };
   // The sessions with something under way: their own turn queued or running,
   // or work they asked for. Each gets the running dot on its row.
@@ -420,7 +418,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     const out = new Set<string>();
     for (const s of allSessions ?? []) {
       const own = queueView?.ofSession(s.id) ?? [];
-      if (s.open || own.some((t) => t.state === 'queued' || t.state === 'running') || askedWork(sessions, s.id, queueView?.ofSession, queueView?.ons, queueView?.turnById).length > 0) {
+      if (s.open || own.some((t) => t.state === 'submitted' || turnAtWork(t.state)) || askedWork(sessions, s.id, queueView?.ofSession, queueView?.ons, queueView?.turnById).length > 0) {
         out.add(s.id);
       }
     }
@@ -431,7 +429,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // POLL_MS (queued ones come first): whoever asked for them. The list carries
   // no prompt, so each turn's text is read once, as any turn's text is.
   const [queuedTexts, setQueuedTexts] = useState<Record<string, string>>({});
-  const queuedAsked = (queueView && shownId ? queueView.ofSession(shownId) : []).filter((t) => t.state === 'queued');
+  const queuedAsked = (queueView && shownId ? queueView.ofSession(shownId) : []).filter((t) => t.state === 'submitted');
   const queuedIds = queuedAsked.map((t) => t.id).join(',');
   const queuedRead = useRef<Set<string>>(new Set());
   // The effect also runs on every refresh of the queue (queueView is new on
@@ -524,7 +522,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       for (const t of rows) {
         // A running turn is never read from the cache: its reply is still
         // growing. Only an ended turn's text is final and cacheable.
-        const ended = t.state !== 'running';
+        const ended = !turnAtWork(t.state);
         const hit = ended ? cache[`${sessionId}\n${t.id}`] : undefined;
         if (hit) out[t.id] = hit;
         else if (load && (want ? want.has(t.id) : eager.has(t.id) || !ended)) missing.push({ id: t.id, ended });
@@ -660,7 +658,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // read each such turn alone every TURN_END_POLL_MS, and read the list once
   // one has ended.
   const shownSession = shown?.session.id;
-  const runningTurns = shown ? shown.session.turnsList.filter((t) => t.state === 'running').map((t) => t.id).join(',') : '';
+  const runningTurns = shown ? shown.session.turnsList.filter((t) => turnAtWork(t.state)).map((t) => t.id).join(',') : '';
   useEffect(() => {
     if (!shownSession || runningTurns === '' || !dataSource.queuedTurn || !dataSource.subscribe) return;
     let active = true;
@@ -721,7 +719,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       dataSource
         .getTurns(row.id)
         .then((list) => {
-          const running = list.turns.filter((t) => t.state === 'running').pop();
+          const running = list.turns.filter((t) => turnAtWork(t.state)).pop();
           if (running && !liveTurnsRef.current[row.id]) backfillLive.current(row.id, running.id);
         })
         .catch((err) => console.warn(`Reading session ${row.id} failed:`, err));
@@ -837,8 +835,6 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           if (c) costBufferRef.current.push(c);
           setAllSessions((list) => list && list.map((row) => addStreamedCost(row, event)));
         }
-        const st = statusFromEvent(event);
-        if (st) setLiveStatuses((m) => new Map(m).set(event.session, st));
         if (SUMMARY_KINDS.has(event.kind) || !knownSessionsRef.current.has(event.session)) {
           knownSessionsRef.current.add(event.session);
           setListKey((k) => k + 1);
@@ -914,9 +910,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     if (allSessions === null) return;
     const saved = savedAgents ?? [];
     const has = (id?: string | null) => !!id && saved.some((a) => a.id === id);
-    // The newest session the person started: an asked child (another
-    // agent's thread) must not set the + Session agent.
-    const newest = personSessions.find((s) => s.origin?.kind !== 'asked') ?? personSessions[0];
+    // The newest session the person started, to match what the list selects:
+    // a hidden asked child (another agent) must not set the + Session agent.
+    const newest = personSessions[0];
     setSelectedAgentId((cur) =>
       has(cur) ? cur : newest ? (has(newest.first_agent_id) ? newest.first_agent_id! : null) : (saved[0]?.id ?? null)
     );
@@ -925,8 +921,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     // Keep a session chosen by hand even when it is an asked one off the list
     // (opened from its ask's origin link); only fall back to a person session.
     if (selectedSessionId !== null && sessions.some((s) => s.id === selectedSessionId)) return;
-    // The default is the newest thread the person started, not an asked one.
-    const next = (personSessions.find((s) => s.origin?.kind !== 'asked') ?? personSessions[0])?.id ?? null;
+    const next = personSessions[0]?.id ?? null;
     if (selectedSessionId === null) setSelectedSessionId(next);
     else chooseSession(next);
   }, [sessions, personSessions]);
@@ -1347,8 +1342,6 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // screen. While switching, that is still the previous session until the
   // new one's turns load, so never the newly selected row.
   const shownRow = shownId === null ? undefined : allSessions?.find((s) => s.id === shownId);
-  // The same row with the stream's latest status change, for the header.
-  const shownStatusRow = shownId === null ? undefined : sessions.find((s) => s.id === shownId);
   // Each session's "!" commands from before AgentBus 0.5, oldest first, read
   // when the session is shown. 0.5 writes none: a "!" message goes to the
   // agent like any other. So they are asked for only for a session that
@@ -1627,7 +1620,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // A stop is over once the shown turn list says its turn is not running.
   useEffect(() => {
     if (!shown || stopping.size === 0) return;
-    for (const t of shown.session.turnsList) if (stopping.has(t.id) && t.state !== 'running') dropStopping(t.id);
+    for (const t of shown.session.turnsList) if (stopping.has(t.id) && !turnAtWork(t.state)) dropStopping(t.id);
   }, [shown, stopping]);
   // The session as the screens see it: its latest row and its turns.
   const sessionView: SessionDetail | null = shown
@@ -1981,8 +1974,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           agentName={nameOf(sessionView.agent)}
           agents={savedAgents}
           agentDot={agentDot}
-          status={statusOf(shownStatusRow)}
-          unanswered={shownStatusRow?.unanswered}
+          state={shownRow?.state}
           replyFacts={replyFacts}
           asked={askedOf(sessionView.id)}
           agentCommands={commands?.ofSession(sessionView.id)}

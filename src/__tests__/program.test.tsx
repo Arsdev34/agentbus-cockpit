@@ -63,7 +63,7 @@ describe('the Waiting on list names a command by its program', () => {
   const session = { id: 'p', title: 'p', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
   it('shows "coderabbit · reviewing", the whole line on hover, never "starting shell"', async () => {
     const line = 'coderabbit review --agent --uncommitted --include-untracked';
-    const asked: AskedWork[] = [{ id: 'sh1', turn: 't_sh', harness: 'shell', title: line, state: 'running', sinceMs: Date.now() - 5000 } as AskedWork];
+    const asked: AskedWork[] = [{ id: 'sh1', turn: 't_sh', harness: 'shell', title: line, state: 'working', sinceMs: Date.now() - 5000 } as AskedWork];
     const r = await render(<ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} agents={[]} onSend={async () => undefined} pending={[]} onPending={() => {}} asked={asked} keyed />);
     const row = r.container.querySelector('.wait-row[data-type="command"]')!;
     expect(row.querySelector('.wait-cmd')!.textContent!.trim()).toBe('coderabbit');
@@ -79,8 +79,8 @@ describe('a command row reads like an agent row: the program where the agent wou
   const session = { id: 'p', title: 'p', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
   const line = 'coderabbit review --agent --uncommitted';
   it('in Waiting on, for a shell turn and for a run_command row', async () => {
-    const asked: AskedWork[] = [{ id: 'sh1', turn: 't_sh', harness: 'shell', title: line, state: 'running', sinceMs: Date.now() - 5000 } as AskedWork];
-    const cmd = { id: 'c_1', line, state: 'running', session: 'p', turn: 'T1', workspace: 'w', timeout_minutes: 30, created: new Date(Date.now() - 5000).toISOString() } as never;
+    const asked: AskedWork[] = [{ id: 'sh1', turn: 't_sh', harness: 'shell', title: line, state: 'working', sinceMs: Date.now() - 5000 } as AskedWork];
+    const cmd = { id: 'c_1', line, state: 'working', session: 'p', turn: 'T1', workspace: 'w', timeout_minutes: 30, created: new Date(Date.now() - 5000).toISOString() } as never;
     for (const props of [{ asked }, { agentCommands: [cmd] }]) {
       const r = await render(<ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} agents={[]} onSend={async () => undefined} pending={[]} onPending={() => {}} keyed {...props} />);
       const row = r.container.querySelector('.waiting-on .wait-row')!;
@@ -93,7 +93,7 @@ describe('a command row reads like an agent row: the program where the agent wou
   });
   it('in the conversation', async () => {
     const { CommandLine } = await import('../components/CommandLine');
-    const c = { id: 'c_1', line, state: 'running', session: 'p', turn: 'T1', workspace: 'w', timeout_minutes: 30, created: new Date(Date.now() - 5000).toISOString() } as never;
+    const c = { id: 'c_1', line, state: 'working', session: 'p', turn: 'T1', workspace: 'w', timeout_minutes: 30, created: new Date(Date.now() - 5000).toISOString() } as never;
     const r = await render(<CommandLine c={c} />);
     expect(r.container.querySelector('.cmd-agent')!.textContent).toBe('coderabbit · reviewing');
     expect(r.container.querySelector('.cmd-agent')!.getAttribute('title')).toBe(line);

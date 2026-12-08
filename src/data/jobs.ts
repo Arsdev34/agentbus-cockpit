@@ -7,8 +7,10 @@ import { STATE } from '../words';
 
 import { Usage } from '../types';
 import type { ApiOrigin } from './turns';
+import { turnOver, TurnState, withTurnState } from './turnState';
 
-export type QueueState = 'queued' | 'running' | 'finished' | 'failed' | 'stopped';
+// A turn's state, with A2A's names (turnState.ts maps an older service's).
+export type QueueState = TurnState;
 
 // One turn as GET /api/v0/turns and GET /api/v0/turns/{id} send it.
 export interface ApiTurn {
@@ -65,7 +67,7 @@ export interface ApiTurn {
 export interface QueueStarted {
   session: string;
   turn: string;
-  state: 'running' | 'queued';
+  state: TurnState;
   ahead?: number;
   existing?: boolean;
   base_url?: string;
@@ -117,7 +119,7 @@ export interface QueueSource {
 export interface ApiCommand {
   id: string;
   line: string;
-  state: 'queued' | 'running' | 'finished' | 'failed' | 'stopped' | string;
+  state: TurnState | string;
   reason?: string;
   session: string;
   turn: string;
@@ -133,10 +135,9 @@ export interface ApiCommand {
   ended?: string;
 }
 
-export const ENDED: ReadonlySet<QueueState> = new Set(['finished', 'failed', 'stopped']);
-
+// The turn is over (turnState.ts: completed, failed, canceled).
 export function ended(t: { state: string }): boolean {
-  return ENDED.has(t.state as QueueState);
+  return turnOver(t.state);
 }
 
 // A key the API takes as idempotency_key: a retry of the same click makes
@@ -172,7 +173,8 @@ export class TurnsClient implements QueueSource {
 
   async listTurns(): Promise<ApiTurn[]> {
     const data = await this.call<{ turns?: ApiTurn[] }>('GET', `/api/v0/turns?limit=${LIST_LIMIT}`);
-    return Array.isArray(data.turns) ? data.turns : [];
+    // Each state under its A2A name, whichever names this service sends.
+    return Array.isArray(data.turns) ? data.turns.map(withTurnState) : [];
   }
 
   async stop(turnId: string): Promise<void> {
@@ -187,7 +189,7 @@ export class TurnsClient implements QueueSource {
     // turn of the shell agent now). Either way there is nothing to read.
     if (res.status === 404 || res.status === 410) return null;
     if (!res.ok) throw new Error(await apiError(res));
-    return res.json();
+    return withTurnState((await res.json()) as ApiCommand);
   }
 
   async stopCommand(id: string): Promise<'stopping' | 'not-running'> {
@@ -250,16 +252,18 @@ export async function probeQueue(address: string, token: string): Promise<boolea
 // The words and colour for a turn's state.
 export function outcome(t: ApiTurn): { label: string; cls: string } {
   switch (t.state) {
-    case 'queued':
-      return { label: STATE.queued, cls: 'dim' };
-    case 'running':
-      return { label: STATE.running, cls: 'run' };
-    case 'stopped':
-      return { label: STATE.stopped, cls: 'dim' };
+    case 'submitted':
+      return { label: STATE.submitted, cls: 'dim' };
+    case 'working':
+      return { label: STATE.working, cls: 'run' };
+    case 'waiting-for-approval':
+      return { label: STATE['waiting-for-approval'], cls: 'warn' };
+    case 'canceled':
+      return { label: STATE.canceled, cls: 'dim' };
     case 'failed':
       return { label: t.error ? `${STATE.failed} · ${t.error}` : STATE.failed, cls: 'bad' };
-    case 'finished':
-      return { label: STATE.finished, cls: 'ok' };
+    case 'completed':
+      return { label: STATE.completed, cls: 'ok' };
   }
   return { label: t.state, cls: '' };
 }
@@ -283,9 +287,9 @@ export function turnTimes(t: ApiTurn, now: number): { waitedMs?: number; ranMs?:
   const ms = (s?: string) => (s ? new Date(s).getTime() : NaN);
   const out: { waitedMs?: number; ranMs?: number } = {};
   const asked = ms(t.asked);
-  const started = t.state === 'queued' ? NaN : ms(t.started);
+  const started = t.state === 'submitted' ? NaN : ms(t.started);
   if (!isNaN(asked) && !isNaN(started)) out.waitedMs = Math.max(0, started - asked);
-  else if (t.state === 'queued' && !isNaN(asked)) out.waitedMs = Math.max(0, now - asked);
+  else if (t.state === 'submitted' && !isNaN(asked)) out.waitedMs = Math.max(0, now - asked);
   if (!isNaN(started)) {
     const end = ms(t.ended);
     out.ranMs = Math.max(0, (isNaN(end) ? now : end) - started);

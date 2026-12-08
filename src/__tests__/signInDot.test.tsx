@@ -58,7 +58,7 @@ function source(subs: SubscriptionList = SUBS, agents: () => SavedAgent[] = () =
     getSessions: async () => resumable(await base.source.getSessions()),
     subscribe: (cb, snap) => base.source.subscribe!(cb, (list, c) => snap?.(resumable(list), c)),
     listAgents: async () => agents(),
-    sendMessage: vi.fn(async (id: string) => ({ session: id, turn: 'Tnext', state: 'running' as const })),
+    sendMessage: vi.fn(async (id: string) => ({ session: id, turn: 'Tnext', state: 'working' as const })),
     listSubscriptions,
     listRunners: async () => MACHINES,
     getSettings: async () => ({ value: { version: 1 } as never, etag: '"1"' }),

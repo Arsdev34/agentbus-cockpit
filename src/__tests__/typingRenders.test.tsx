@@ -49,7 +49,7 @@ function turn(i: number, fields: Partial<Turn> = {}): Turn {
     reply: `reply **${i}**`,
     agent: 'claude',
     agentId: 'claude',
-    state: 'finished',
+    state: 'completed',
     usage: null,
     costUsd: null,
     costComplete: true,

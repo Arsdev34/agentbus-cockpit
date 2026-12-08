@@ -124,7 +124,7 @@ describe('replay pairing and grouping (CLIENT_API "Turns")', () => {
       ev({ kind: 'model.requested', session: 'r1', turn: 'T', exchange: 'x2' }),
     ];
     const turn = (await openSession(new ReplayDataSource(jsonl(events)), 'r1'))!.turnsList[0];
-    expect(turn.state).toBe('finished');
+    expect(turn.state).toBe('completed');
     expect(turn.outcome).toBe('finished');
     // The retry still shows as a call waiting for its reply.
     expect(turn.detail!.modelCalls.map((p) => !!p.responded)).toEqual([true, false]);

@@ -24,9 +24,9 @@ const t = (id: string, state: ApiTurn['state'], f: Partial<ApiTurn> = {}): ApiTu
 // deliveries. The ids sort the other way round from the queue, to show the
 // order comes from the turn list, not from a sort of ours.
 const queue: ApiTurn[] = [
-  t('t_z_run', 'running', { number: 7, asked: '2026-12-01T16:00:00Z', started: '2026-12-01T16:00:01Z' }),
-  t('t_m_res1', 'queued', { number: 8, asked: '2026-12-01T16:36:55Z', ahead: 1, origin: { kind: 'result' } as never }),
-  t('t_a_res2', 'queued', { number: 9, asked: '2026-12-01T16:40:00Z', ahead: 2, origin: { kind: 'result' } as never }),
+  t('t_z_run', 'working', { number: 7, asked: '2026-12-01T16:00:00Z', started: '2026-12-01T16:00:01Z' }),
+  t('t_m_res1', 'submitted', { number: 8, asked: '2026-12-01T16:36:55Z', ahead: 1, origin: { kind: 'result' } as never }),
+  t('t_a_res2', 'submitted', { number: 9, asked: '2026-12-01T16:40:00Z', ahead: 2, origin: { kind: 'result' } as never }),
 ];
 const ons: ApiOn[] = [{ id: 'on_1', event: 'turn.completed', filter: { session: 'b1' }, session: 'c1', by: { session: 'c1', turn: 'T1' } }];
 const sessions = [row('c1', 'coordinator'), row('b1', 'unlistable folder never taken as removed')];
@@ -36,7 +36,7 @@ const Column: React.FC<{ asked?: ReturnType<typeof work>; stop?: (t: string) => 
   <ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} agents={SAVED} onSend={async () => undefined} pending={[]} onPending={() => {}} asked={asked} onStopAsked={stop} agentCommands={commands} waitedCommands={waited} keyed />
 );
 const rows = (c: HTMLElement) => Array.from(c.querySelectorAll('.waiting-on .wait-row'));
-const cmd = (id: string, f: Partial<ApiCommand> = {}): ApiCommand => ({ id, line: 'make gate', state: 'running', session: 'b1', turn: 'T9', workspace: 'ws_a', created: new Date(Date.now() - 5000).toISOString(), ...f });
+const cmd = (id: string, f: Partial<ApiCommand> = {}): ApiCommand => ({ id, line: 'make gate', state: 'working', session: 'b1', turn: 'T9', workspace: 'ws_a', created: new Date(Date.now() - 5000).toISOString(), ...f });
 
 describe('Waiting on: one row per session', () => {
   it('a session with a running turn and two queued deliveries is one row reading "2 waiting", and opens to its three turns in queue order', async () => {
@@ -49,9 +49,9 @@ describe('Waiting on: one row per session', () => {
     const turns = Array.from(r.container.querySelectorAll('.wait-turn'));
     expect(turns.map((x) => x.getAttribute('data-turn'))).toEqual(['t_z_run', 't_m_res1', 't_a_res2']);
     expect(turns.map((x) => x.textContent)).toEqual([
-      expect.stringMatching(/^Turn 7 · running/),
-      'Turn 8 · queued · runs after the running turn · AgentBus result',
-      'Turn 9 · queued · runs after 2 turns · AgentBus result',
+      expect.stringMatching(/^Turn 7 · working/),
+      'Turn 8 · submitted · runs after the working turn · AgentBus result',
+      'Turn 9 · submitted · runs after 2 turns · AgentBus result',
     ]);
     // Still one row; a second click closes it.
     expect(rows(r.container).length).toBe(1);

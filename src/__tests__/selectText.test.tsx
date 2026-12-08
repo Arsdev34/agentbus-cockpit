@@ -17,7 +17,7 @@ const TURN: Turn = {
   agentResponse: 'Two files: a.txt and b.txt.',
   agent: 'claude',
   agentId: 'claude',
-  state: 'finished',
+  state: 'completed',
   usage: null,
   costUsd: null,
   costComplete: true,

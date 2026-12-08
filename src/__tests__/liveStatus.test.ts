@@ -50,9 +50,9 @@ describe('liveStatus, claude turn A (Read, then Edit + Bash from one reply)', ()
     expect(at(T, 17.8).state).toBe('finishing');
     expect(at(T, 17.8).running).toBe(true);
     const end = at(T, 30);
-    expect(end.state).toBe('finished');
+    expect(end.state).toBe('completed');
     expect(end.running).toBe(false);
-    expect(end.line).toBe('finished · 18.2s · $0.28');
+    expect(end.line).toBe('completed · 18.2s · $0.28');
   });
 
   it('counts cost once per call, with the last call as the delta', () => {
@@ -101,7 +101,7 @@ describe('liveStatus, claude turn B (Bash exits 1)', () => {
     expect(run.result).toEqual({ text: 'exit 1', failed: true, exitCode: 1, why: 'ls: no_such_file: No such file or directory' });
     expect((run.endedMs! - run.startedMs) / 1000).toBeCloseTo(7.1, 1);
     // The agent itself ends well: the turn finished.
-    expect(at(T, 40).line).toBe('finished · 21.3s · $0.26');
+    expect(at(T, 40).line).toBe('completed · 21.3s · $0.26');
   });
 });
 
@@ -129,7 +129,7 @@ describe('liveStatus, codex turn A (two scripts, every step exit 0)', () => {
     expect(groups.map((g) => g.tools[0].result?.text)).toEqual(['ok', 'ok']);
     // turn.completed 17.92, run.ended 30.02: codex ends slowly.
     expect(at(T, 25).line).toBe('waiting for Codex to exit · 7s');
-    expect(at(T, 40).line).toBe('finished · 30.0s · $0.02');
+    expect(at(T, 40).line).toBe('completed · 30.0s · $0.02');
   });
 });
 
@@ -203,8 +203,8 @@ describe('liveStatus, how a run ends', () => {
 
   it('stopped', () => {
     const s = liveStatus(base([{ kind: 'run.ended', time: '2026-11-07T10:00:09Z', exit_code: 143, stopped: true }]), now);
-    expect(s.state).toBe('stopped');
-    expect(s.line).toBe('stopped · 9.0s');
+    expect(s.state).toBe('canceled');
+    expect(s.line).toBe('canceled · 9.0s');
   });
   it('failed on its exit code, or on a failed call', () => {
     expect(liveStatus(base([{ kind: 'run.ended', time: '2026-11-07T10:00:14Z', exit_code: 2 }]), now).line).toBe(
@@ -228,7 +228,7 @@ describe('liveStatus, how a run ends', () => {
       { id: 'a', kind: 'turn.started', time: '2026-11-07T10:00:00Z', session: 's', turn: 't' },
       { id: 'b', kind: 'turn.completed', time: '2026-11-07T10:00:04Z', session: 's', turn: 't' },
     ] as CockpitEvent[];
-    expect(liveStatus(events, now).line).toBe('finished · 4.0s');
+    expect(liveStatus(events, now).line).toBe('completed · 4.0s');
   });
 });
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { turnAtWork } from '../data/turnState';
 import { callFailed, callGroups, continuityLabel, turnNotes } from '../data/turns';
 import { CockpitEvent, EventSelection, Level, SessionDetail, Turn, TurnDetail } from '../types';
 import {
@@ -198,7 +199,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
   rev,
 }) => {
   // A running turn's status from its events, read each second while it runs.
-  const running = !!live && turn?.state === 'running' && !!turn.detail;
+  const running = !!live && !!turn && turnAtWork(turn.state) && !!turn.detail;
   const now = useNow(running);
   const status = running ? liveStatus(turn!.detail!.events, now, turn!.agent) : undefined;
   // The open row: what was opened or collapsed in this turn. Rows start
@@ -391,7 +392,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
         );
       case 'turn.completed':
         return (
-          <span className="ok">{e.outcome || STATE.finished}</span>
+          <span className="ok">{e.outcome || STATE.completed}</span>
         );
       default:
         return <span>{e.kind}</span>;
@@ -773,7 +774,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
             detail={detail}
             folder={turn.folder}
             now={now}
-            running={!!live && turn.state === 'running'}
+            running={!!live && turnAtWork(turn.state)}
             openId={expandedEventId}
             onToggle={(id, isOpen) => toggleEventDetail(id, isOpen)}
             renderDetail={(e) => renderEventExpandedDetail(e, false)}

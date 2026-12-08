@@ -366,7 +366,7 @@ describe('New session', () => {
     expect(Array.from(dialog.querySelectorAll('input, [role="combobox"], textarea')).map((e) => e.getAttribute('name'))).toEqual(['agent', 'folder', 'name']);
     // No browser-drawn select anywhere in the dialog.
     expect(dialog.querySelector('select')).toBeNull();
-    expect(dialog.textContent).toContain('Claude Code · default model · subscription');
+    expect(dialog.textContent).toContain('Claude Code · default model · Subscription');
     r.unmount();
   });
 
@@ -1460,7 +1460,7 @@ describe('The prompt box', () => {
     await settle();
     const p = r.container.querySelector('.tb.pending.queued');
     expect(p?.querySelector('.bubble')?.textContent).toBe('after that');
-    expect(p?.querySelector('.tb-state')?.textContent).toBe('queued · runs after the running turn');
+    expect(p?.querySelector('.tb-state')?.textContent).toBe('submitted · runs after the working turn');
     expect(box(r).value).toBe('');
     // A second one queues beside it.
     await setValue(box(r), 'and then this');
@@ -1586,7 +1586,7 @@ describe('The prompt box', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3500);
     });
-    expect(state()).toBe('queued · waiting for a runner');
+    expect(state()).toBe('submitted · waiting for a runner');
     r.unmount();
   });
 
@@ -1773,7 +1773,7 @@ describe('Agents', () => {
   const formLabels = (r: { container: HTMLElement }) =>
     Array.from(r.container.querySelectorAll('.agent-form .ad-set > :is(label, .nd-field) > span:first-child')).map((x) => x.textContent);
 
-  it('+ Agent opens the form: Harness, Access, Model, Name, and nothing that does not work', async () => {
+  it('+ Agent opens the form: Harness, Access, Model, Name, Description, and nothing that does not work', async () => {
     const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS });
     const r = await mount(svc);
     await click(r.container.querySelector('#agents button.add-agent'));
@@ -1783,6 +1783,7 @@ describe('Agents', () => {
       'Access',
       'Model',
       'Name',
+      'Description',
     ]);
     const form = r.container.querySelector('.agent-form')!;
     // A harness or an access the service marks not available is left out, not shown disabled.
@@ -1993,7 +1994,7 @@ describe('Agents', () => {
     await submitForm(form());
     const put = svc.reqs.find((q) => q.method === 'PUT');
     expect(put?.path).toBe('/api/v0/agents/claude');
-    expect(put?.body).toEqual({ name: 'Claude Code', harness: 'claude', access: 'subscription', model: 'opus' });
+    expect(put?.body).toEqual({ name: 'Claude Code', harness: 'claude', access: 'subscription', model: 'opus', description: '' });
     expect(r.container.querySelector('.agent-form')).toBeNull();
 
     await click(r.container.querySelector('#agents [data-agent="codex"]'));

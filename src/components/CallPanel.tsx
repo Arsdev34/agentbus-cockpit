@@ -1,4 +1,5 @@
 import React from 'react';
+import { turnAtWork } from '../data/turnState';
 import { addedContext, CallGroup, callFailed, turnNotes } from '../data/turns';
 import { Level, Turn, TurnDetail } from '../types';
 import { formatDuration, formatTime, toolInputSummary, toolStateClass, toolStateLabel } from '../utils/format';
@@ -148,8 +149,8 @@ export const CallPanel: React.FC<CallPanelProps> = ({ turn, call, tab, onTab, on
                         <code>{toolInputSummary(tc.requested.tool_input).slice(0, 80)}</code>
                       </td>
                       <td>
-                        <span className={toolStateClass(tc.completed, turn.state === 'running')}>
-                          {toolStateLabel(tc.completed, turn.state === 'running')}
+                        <span className={toolStateClass(tc.completed, turnAtWork(turn.state))}>
+                          {toolStateLabel(tc.completed, turnAtWork(turn.state))}
                         </span>
                       </td>
                     </tr>

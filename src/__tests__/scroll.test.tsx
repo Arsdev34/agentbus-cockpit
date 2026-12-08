@@ -23,7 +23,7 @@ function turn(id: string, n: number, fields: Partial<Turn> = {}): Turn {
     prompt: `prompt ${id}`,
     agent: 'claude',
     agentId: 'claude',
-    state: 'finished',
+    state: 'completed',
     usage: null,
     costUsd: null,
     costComplete: true,
@@ -108,7 +108,7 @@ afterEach(() => {
 describe('the conversation follows a running turn', () => {
   it('pins the view to the end as the content grows', async () => {
     const { fireContent } = fakeResizeObserver();
-    const { msgs } = await mount(session([turn('T1', 1, { state: 'running', reply: undefined })]));
+    const { msgs } = await mount(session([turn('T1', 1, { state: 'working', reply: undefined })]));
     // 1000 of content, a 400 view: the end is at 600.
     const pos = stubScroll(msgs, 1000, 400, 600);
     fireContent();
@@ -117,7 +117,7 @@ describe('the conversation follows a running turn', () => {
 
   it('stops following once the person scrolls up, and follows again at the end', async () => {
     const { fireContent } = fakeResizeObserver();
-    const { msgs } = await mount(session([turn('T1', 1, { state: 'running', reply: undefined })]));
+    const { msgs } = await mount(session([turn('T1', 1, { state: 'working', reply: undefined })]));
     const pos = stubScroll(msgs, 1000, 400, 600);
 
     // The person scrolls well up: the next growth does not yank the view down.
@@ -133,12 +133,12 @@ describe('the conversation follows a running turn', () => {
 
   it('does not reposition or yank when an intermediate call returns text mid-turn', async () => {
     const { fireContent } = fakeResizeObserver();
-    const r = await mount(session([turn('T1', 1, { state: 'running', reply: undefined })]));
+    const r = await mount(session([turn('T1', 1, { state: 'working', reply: undefined })]));
     const pos = stubScroll(r.msgs, 1000, 400, 600);
 
     // A model call returns preamble text while the turn runs on: the turn is
     // still running, so nothing about the scroll changes.
-    await rerender(r, session([turn('T1', 1, { state: 'running', reply: 'working on it' })]));
+    await rerender(r, session([turn('T1', 1, { state: 'working', reply: 'working on it' })]));
     expect(pos.get()).toBe(600);
     fireContent();
     expect(pos.get()).toBe(600);
@@ -148,7 +148,7 @@ describe('the conversation follows a running turn', () => {
 describe('the conversation repositions when the turn ends', () => {
   it('brings the reply to the top, its start first, and no later growth pins it to the bottom', async () => {
     const { fireContent } = fakeResizeObserver();
-    const r = await mount(session([turn('T1', 1, { state: 'running', reply: undefined })]));
+    const r = await mount(session([turn('T1', 1, { state: 'working', reply: undefined })]));
     const pos = stubScroll(r.msgs, 1000, 400, 600);
     // The reply sits 200 above the view's top (the view is scrolled into it).
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -156,7 +156,7 @@ describe('the conversation repositions when the turn ends', () => {
       return { top, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON() {} } as DOMRect;
     });
 
-    await rerender(r, session([turn('T1', 1, { state: 'finished', reply: 'the answer' })]));
+    await rerender(r, session([turn('T1', 1, { state: 'completed', reply: 'the answer' })]));
     expect(r.container.querySelector('#convo .m-agent')).not.toBeNull();
     // replyTop = 600 + (-200 - 0) = 400; its start goes to the top, less 8 of padding.
     expect(pos.get()).toBe(392);
@@ -168,12 +168,12 @@ describe('the conversation repositions when the turn ends', () => {
 
   it('leaves the person where they are when they had scrolled up to read', async () => {
     fakeResizeObserver();
-    const r = await mount(session([turn('T1', 1, { state: 'running', reply: undefined })]));
+    const r = await mount(session([turn('T1', 1, { state: 'working', reply: undefined })]));
     const pos = stubScroll(r.msgs, 1000, 400, 600);
 
     // They scroll up during the turn; when it ends, the view is not yanked.
     pretendScroll(r.msgs, 120);
-    await rerender(r, session([turn('T1', 1, { state: 'finished', reply: 'the answer' })]));
+    await rerender(r, session([turn('T1', 1, { state: 'completed', reply: 'the answer' })]));
     expect(pos.get()).toBe(120);
   });
 });
@@ -181,12 +181,12 @@ describe('the conversation repositions when the turn ends', () => {
 describe('signals other than running state never move the view', () => {
   it('a stream reset mid-run is not read as a turn end', async () => {
     const { fireContent } = fakeResizeObserver();
-    const r = await mount(session([turn('T1', 1, { state: 'running', reply: undefined })]));
+    const r = await mount(session([turn('T1', 1, { state: 'working', reply: undefined })]));
     const pos = stubScroll(r.msgs, 1000, 400, 600);
 
     // The stream resets (live clears) while the turn runs on. The turn did not
     // end, so the view does not reposition, and it keeps following.
-    await rerender(r, session([turn('T1', 1, { state: 'running', reply: undefined })]), undefined);
+    await rerender(r, session([turn('T1', 1, { state: 'working', reply: undefined })]), undefined);
     expect(pos.get()).toBe(600);
     fireContent();
     expect(pos.get()).toBe(600);
@@ -195,7 +195,7 @@ describe('signals other than running state never move the view', () => {
   it('a reply that grows after its turn ended is not pinned to the bottom', async () => {
     const { fireContent } = fakeResizeObserver();
     // A session whose newest turn has already ended (its detail not yet loaded).
-    const { msgs } = await mount(session([turn('T1', 1, { state: 'finished', reply: 'a short preview' })]));
+    const { msgs } = await mount(session([turn('T1', 1, { state: 'completed', reply: 'a short preview' })]));
     const pos = stubScroll(msgs, 1000, 400, 300);
 
     // Opening the turn expands the preview to the full long reply: the content

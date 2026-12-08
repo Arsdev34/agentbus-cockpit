@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Button, FoldButton, NewButton, Select } from './Controls';
-import { statusLabel, statusOf, statusTone } from '../data/threadStatus';
 import { SESSION, Sessions, SESSIONS } from '../words';
 import { liveStatus, LiveTurns } from '../data/liveStatus';
 import { sessionAgents } from '../data/turns';
@@ -155,22 +154,7 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
           );
           // The agents that took part, from the session's first and latest turns.
           const who = sessionAgents(s, agents);
-          // The thread's status, when the service sends one, follows the agent.
-          const st = statusOf(s);
-          const ran =
-            who.length > 0 || st ? (
-              <span className="s-ag">
-                {who.join(', ')}
-                {st && (
-                  <>
-                    {who.length > 0 && <span className="sep"> · </span>}
-                    <span className={`thread-status ${statusTone(st)}`} data-status={st}>
-                      {statusLabel(st, s.unanswered)}
-                    </span>
-                  </>
-                )}
-              </span>
-            ) : null;
+          const ran = who.length > 0 ? <span className="s-ag">{who.join(', ')}</span> : null;
           const isEditing = editing === s.id && !!onRename;
           // While its turn runs, the cost moves to the title line (as in the sketch).
           // The selected card's name starts a rename when clicked.
@@ -182,6 +166,7 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
               running={!!s.open || !!active?.has(s.id)}
               mode={modeOf(s)}
               lock={s.archived ? 'Archived' : null}
+              state={s.state}
             />
           );
           const title = (

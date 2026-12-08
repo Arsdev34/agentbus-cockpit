@@ -23,7 +23,7 @@ const ago = (s: number) => new Date(now - s * 1000).toISOString();
 const cmd = (id: string, f: Partial<ApiCommand> = {}): ApiCommand => ({
   id,
   line: 'make gate',
-  state: 'running',
+  state: 'working',
   session: 's1',
   turn: 'T1',
   workspace: 'ws_a',
@@ -65,14 +65,14 @@ describe('finding commands', () => {
     const on: ApiOn = { id: 'on_1', event: 'turn.completed', turn: 'c_1', session: 's1' };
     const r = await render(<Probe ons={[on]} />);
     await flush();
-    expect(view!.ofSession('s1').map((c) => c.state)).toEqual(['running']);
-    state = cmd('c_1', { state: 'finished', exit_code: 0, output: 'ok\n', duration_ms: 240_000 });
+    expect(view!.ofSession('s1').map((c) => c.state)).toEqual(['working']);
+    state = cmd('c_1', { state: 'completed', exit_code: 0, output: 'ok\n', duration_ms: 240_000 });
     // The on goes when it delivers; the command is still read till it ends.
     await act(async () => r.root.render(<Probe ons={[]} />));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5100);
     });
-    expect(view!.ofSession('s1').map((c) => c.state)).toEqual(['finished']);
+    expect(view!.ofSession('s1').map((c) => c.state)).toEqual(['completed']);
     const reads = (src.getCommand as ReturnType<typeof vi.fn>).mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20_000);
@@ -142,10 +142,10 @@ describe('a command in the chat', () => {
   });
 
   it('says how it ended in plain words', () => {
-    expect(commandEnd(cmd('c', { state: 'finished', exit_code: 0 }))).toBe('exit 0');
+    expect(commandEnd(cmd('c', { state: 'completed', exit_code: 0 }))).toBe('exit 0');
     expect(commandEnd(cmd('c', { state: 'failed', reason: 'timeout', timed_out: true }))).toBe('timed out after 30 min');
     expect(commandEnd(cmd('c', { state: 'failed', reason: 'runner_lost' }))).toBe('its runner was lost');
-    expect(commandEnd(cmd('c', { state: 'stopped' }))).toBe('stopped');
+    expect(commandEnd(cmd('c', { state: 'canceled' }))).toBe('canceled');
   });
 
   it('shows under the turn that asked for it, or at the foot when that turn is not on screen', async () => {
@@ -173,13 +173,13 @@ describe('a machine’s commands on the Runners page', () => {
     { workspace: 'ws_a', sandbox: true, machine: 'con_a', folder: '/a', created: ago(600) },
     { workspace: 'ws_b', sandbox: true, machine: 'con_b', folder: '/b', created: ago(600) },
   ];
-  const api: WorkspacesApi = { list: async () => rows, close: async () => ({ state: 'queued' }) };
+  const api: WorkspacesApi = { list: async () => rows, close: async () => ({ state: 'submitted' }) };
 
   it('lists each machine’s queued and running commands with their task, and Stop', async () => {
     const commands = [
       cmd('c_1', { line: LONG }),
-      cmd('c_2', { state: 'queued', line: 'make e2e' }),
-      cmd('c_3', { state: 'finished', exit_code: 0 }),
+      cmd('c_2', { state: 'submitted', line: 'make e2e' }),
+      cmd('c_3', { state: 'completed', exit_code: 0 }),
       cmd('c_4', { workspace: 'ws_b', line: 'make other' }),
     ];
     const onStop = vi.fn(async () => 'stopping' as const);
@@ -193,7 +193,7 @@ describe('a machine’s commands on the Runners page', () => {
     expect(row1.querySelector('.cmd-line')!.getAttribute('title')).toBe(LONG);
     expect(row1.querySelector('.cmd-task')!.textContent).toBe('Fix the gate');
     expect(row1.querySelector('.cmd-state')!.textContent).toMatch(/running · 2m \d+s/);
-    expect(r.container.querySelector('tr[data-command="c_2"] .cmd-state')!.textContent).toBe('queued');
+    expect(r.container.querySelector('tr[data-command="c_2"] .cmd-state')!.textContent).toBe('submitted');
     await click(row1.querySelector('.cmd-stop'));
     expect(onStop).toHaveBeenCalledWith('c_1');
     await click(r.container.querySelector('[data-runner="run_b"]'));
@@ -205,8 +205,8 @@ describe('a machine’s commands on the Runners page', () => {
 describe('Waiting on: everything a session waits for, above the message box', () => {
   const session = { id: 's1', title: 'S', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage() } as unknown as SessionDetail;
   const agents = [{ id: 'codex', name: 'Codex', harness: 'codex', access: 'subscription' }] as never[];
-  const agentWork = { id: 'b1', agent: 'codex', harness: 'codex', turn: 't_b1', state: 'running' as const, sinceMs: now - 65_000, title: 'Build the export button' };
-  const shellWork = { id: 'sh1', agent: 'shell', harness: 'shell', turn: 't_sh1', state: 'running' as const, sinceMs: now - 30_000, title: LONG };
+  const agentWork = { id: 'b1', agent: 'codex', harness: 'codex', turn: 't_b1', state: 'working' as const, sinceMs: now - 65_000, title: 'Build the export button' };
+  const shellWork = { id: 'sh1', agent: 'shell', harness: 'shell', turn: 't_sh1', state: 'working' as const, sinceMs: now - 30_000, title: LONG };
   const rows = (c: HTMLElement) => [...c.querySelectorAll('#c-reply .waiting-on .wait-row')];
   const types = (c: HTMLElement) => rows(c).map((r) => r.querySelector('.wait-type')!.textContent);
 
@@ -247,7 +247,7 @@ describe('Waiting on: everything a session waits for, above the message box', ()
     const r = await render(view([agentWork], [cmd('c_1')]));
     expect(types(r.container)).toEqual(['agent', 'agent']);
     // The command ends: its row goes, the agent's stays.
-    const done = cmd('c_1', { state: 'finished', exit_code: 0, output: 'ok', duration_ms: 1000 });
+    const done = cmd('c_1', { state: 'completed', exit_code: 0, output: 'ok', duration_ms: 1000 });
     await act(async () => r.root.render(view([agentWork], [done])));
     expect(types(r.container)).toEqual(['agent']);
     // Its output view is still under the answer that started it.
@@ -271,7 +271,7 @@ describe('Waiting on: everything a session waits for, above the message box', ()
   });
 
   it('asked work carries its turn and its agent’s harness, from the ons and from the origin', () => {
-    const turns = [{ id: 't_sh1', session: 'sh1', agent: 'shell', folder: '/f', state: 'running', started: ago(30) }] as never[];
+    const turns = [{ id: 't_sh1', session: 'sh1', agent: 'shell', folder: '/f', state: 'working', started: ago(30) }] as never[];
     const sessions = [{ id: 's1', title: 'S' }, { id: 'sh1', title: 'make gate', agent: 'shell', origin: { kind: 'asked', session: 's1', turn: 'T1' } }] as never[];
     const of = (id: string) => (id === 'sh1' ? turns : []);
     const viaOn = askedWork(sessions, 's1', of, [{ id: 'on_1', event: 'turn.completed', filter: { session: 'sh1' }, session: 's1' }], (id) => (turns as { id: string }[]).find((t) => t.id === id) as never);

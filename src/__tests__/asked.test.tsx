@@ -31,7 +31,7 @@ function turn(id: string, n: number, fields: Partial<Turn> = {}): Turn {
     prompt: `prompt ${id}`,
     agent: 'claude',
     agentId: 'claude',
-    state: 'finished',
+    state: 'completed',
     usage: null,
     costUsd: null,
     costComplete: true,
@@ -137,12 +137,12 @@ describe('asked work in the conversation', () => {
   });
 
   it('asked work shows in Waiting on, above the message box: queued, then running, then gone', async () => {
-    const s = session([turn('T1', 1, { prompt: 'run codex on this', state: 'running' })]);
+    const s = session([turn('T1', 1, { prompt: 'run codex on this', state: 'working' })]);
     const props = { session: s, selectedTurn: null, onSelectTurn: () => {}, agents: SAVED, live: undefined };
     const asked = (r: { container: HTMLElement }) => r.container.querySelector('.m-asked');
     // Queued behind the asking turn, which still runs.
-    const queued = await render(<ConvoColumn {...props} asked={[{ id: 'c', agent: 'codex', by: 'T1', state: 'queued' }]} />);
-    expect(asked(queued)!.textContent).toBe('Codex · queued · starts when this turn ends');
+    const queued = await render(<ConvoColumn {...props} asked={[{ id: 'c', agent: 'codex', by: 'T1', state: 'submitted' }]} />);
+    expect(asked(queued)!.textContent).toBe('Codex · submitted · starts when this turn ends');
     // It is a row of the Waiting on list above the message box, not a line of the chat.
     expect(asked(queued)!.closest('#c-reply .waiting-on .wait-row')).not.toBeNull();
     expect(queued.container.querySelector('#c-msgs .m-asked')).toBeNull();
@@ -151,7 +151,7 @@ describe('asked work in the conversation', () => {
     queued.unmount();
     // Running, with its time.
     const running = await render(
-      <ConvoColumn {...props} asked={[{ id: 'c', agent: 'codex', by: 'T1', state: 'running', sinceMs: Date.now() - 125_000 }]} />
+      <ConvoColumn {...props} asked={[{ id: 'c', agent: 'codex', by: 'T1', state: 'working', sinceMs: Date.now() - 125_000 }]} />
     );
     expect(asked(running)!.textContent).toMatch(/^Codex · working 2m \d+s$/);
     expect(asked(running)!.querySelector('.run-spin')).not.toBeNull();
@@ -160,7 +160,7 @@ describe('asked work in the conversation', () => {
     // session. A queued one has nothing to show yet, so no link.
     const opened: string[] = [];
     const linked = await render(
-      <ConvoColumn {...props} onOpenSession={(id) => opened.push(id)} asked={[{ id: 'c', agent: 'codex', by: 'T1', state: 'running' }]} />
+      <ConvoColumn {...props} onOpenSession={(id) => opened.push(id)} asked={[{ id: 'c', agent: 'codex', by: 'T1', state: 'working' }]} />
     );
     // No extra words: the running line is the link.
     expect(asked(linked)!.textContent).toBe('Codex · working');
@@ -169,7 +169,7 @@ describe('asked work in the conversation', () => {
     expect(opened).toEqual(['c']);
     linked.unmount();
     const queuedLinked = await render(
-      <ConvoColumn {...props} onOpenSession={() => {}} asked={[{ id: 'c', agent: 'codex', by: 'T1', state: 'queued' }]} />
+      <ConvoColumn {...props} onOpenSession={() => {}} asked={[{ id: 'c', agent: 'codex', by: 'T1', state: 'submitted' }]} />
     );
     expect(asked(queuedLinked)!.querySelector('button')).toBeNull();
     queuedLinked.unmount();
@@ -187,7 +187,7 @@ describe('asked work in the conversation', () => {
       ev({ session: 'p', kind: 'tool.requested', turn: 'T1', tool_id: 'u2', tool_name: 'mcp__agentbus__ask_agent', tool_input: { agent: 'deepseek' } }),
       ev({ session: 'p', kind: 'tool.completed', turn: 'T1', tool_id: 'u2', tool_output: '{"session":"d","turn":"td"}' }),
     ];
-    const t1 = turn('T1', 1, { state: 'finished', detail: { events, modelCalls: [], toolCalls: [] } });
+    const t1 = turn('T1', 1, { state: 'completed', detail: { events, modelCalls: [], toolCalls: [] } });
     vi.useFakeTimers();
     const r = await render(
       <ConvoColumn
@@ -196,8 +196,8 @@ describe('asked work in the conversation', () => {
         onSelectTurn={() => {}}
         agents={SAVED}
         asked={[
-          { id: 'c', agent: 'codex', by: 'T1', state: 'queued' },
-          { id: 'd', agent: 'deepseek', by: 'T1', state: 'running' },
+          { id: 'c', agent: 'codex', by: 'T1', state: 'submitted' },
+          { id: 'd', agent: 'deepseek', by: 'T1', state: 'working' },
         ]}
       />
     );
@@ -213,17 +213,17 @@ describe('asked work in the conversation', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
-    expect(lines()).toEqual(['Codex · review queued · waiting for a runner', 'DeepSeek flash · working']);
+    expect(lines()).toEqual(['Codex · review submitted · waiting for a runner', 'DeepSeek flash · working']);
     r.unmount();
   });
 
   it('the asked wait is timed on a steady clock, not the events clock', () => {
-    const w = { id: 'c', agent: 'codex', state: 'queued' as const };
+    const w = { id: 'c', agent: 'codex', state: 'submitted' as const };
     // The events' clock (now) jumps by hours: the line follows the wait alone.
     expect(askedLine(w, 'Codex', false, false, 9e12, 1000)).toBe('Waiting for Codex');
-    expect(askedLine(w, 'Codex', false, false, 0, RUNNER_WAIT_MS)).toBe('Codex queued · waiting for a runner');
+    expect(askedLine(w, 'Codex', false, false, 0, RUNNER_WAIT_MS)).toBe('Codex submitted · waiting for a runner');
     // A running asking turn holds it back, whatever the wait.
-    expect(askedLine(w, 'Codex', true, true, 0, 0)).toBe('Codex review queued · starts when this turn ends');
+    expect(askedLine(w, 'Codex', true, true, 0, 0)).toBe('Codex review submitted · starts when this turn ends');
   });
 
   it('the live source reads origin from GET /api/v0/turns, and leaves out a kind it does not know', async () => {
@@ -235,7 +235,7 @@ describe('asked work in the conversation', () => {
       prompt: id,
       started_seq: seq,
       started: '2026-11-09T01:00:00Z',
-      state: 'finished',
+      state: 'completed',
       usage: null,
       cost_usd: 0,
       cost_complete: true,
@@ -293,24 +293,23 @@ describe('asked work across sessions', () => {
     expect((await lr.source.getTurns('c')).turns[0].origin).toEqual({ kind: 'asked', session: 'p', turn: 'T1', turnKind: undefined, agent: undefined });
   });
 
-  it('the list shows every thread, the asked child too; a finished asked child opens from its result', async () => {
+  it('the list shows only the person session; a finished asked child opens from its result', async () => {
     const lr = liveReplay([...parent, ...child('c', 'C1')], { listAgents: async () => SAVED });
     const r = await render(<App dataSource={lr.source} />);
     // The person's session is shown, with its two delivered results as text.
     await until(() => shownSession(r.container) === 'p' && r.container.querySelectorAll('.m-origin').length === 2, 'the parent');
     const listed = () => Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
     expect(listed()).toContain('p');
-    // Every thread is listed: the one another agent asked for too.
-    expect(listed()).toContain('c');
+    expect(listed()).not.toContain('c');
     // The finished child shows no waiting line; its result links to it.
     expect(r.container.querySelector('.m-asked')).toBeNull();
     const link = r.container.querySelector<HTMLButtonElement>('.m-origin .origin-link[data-session-link="c"]')!;
     expect(link).not.toBeNull();
     await act(async () => link.click());
     await until(() => shownSession(r.container) === 'c', 'the asked child open');
-    // It opens and stays open, and it is on the list.
+    // It opens and stays open, and it is still off the list.
     expect(r.container.querySelector('.m-origin')!.textContent).toBe('Asked by another agent');
-    expect(listed()).toContain('c');
+    expect(listed()).not.toContain('c');
     await flushTurns();
     expect(shownSession(r.container)).toBe('c');
     // Its "Asked by another agent" leads back to the session that asked.
@@ -335,7 +334,7 @@ describe('asked work across sessions', () => {
       'the asking session with a waiting line'
     );
     const listed = () => Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
-    expect(listed()).toContain('c'); // the asked child is listed too
+    expect(listed()).not.toContain('c'); // the asked child stays off the list
     expect(r.container.querySelector('#c-waiting')).toBeNull(); // no line above the conversation
     expect(r.container.querySelectorAll('.m-origin').length).toBe(0); // no result delivered yet
     // The child's run ends: the waiting line goes.
@@ -357,7 +356,7 @@ describe('asked work across sessions', () => {
     await act(async () => r.container.querySelector<HTMLButtonElement>('.m-asked .origin-link')!.click());
     await until(() => shownSession(r.container) === 'c', 'the asked session open');
     const listed = Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
-    expect(listed).toContain('c');
+    expect(listed).not.toContain('c');
     r.unmount();
   });
 
@@ -369,7 +368,7 @@ describe('asked work across sessions', () => {
       ev({ session: 'c', kind: 'turn.started', turn: 'C1', text: 'review', agent: 'codex', agent_id: 'codex', folder: '/w', origin: { kind: 'asked', session: 'p', turn: 'T1' } }),
     ];
     vi.useFakeTimers();
-    let rows: ApiTurn[] = [{ id: 'C1', session: 'c', agent: 'codex', agent_id: 'codex', folder: '/w', state: 'queued', asked: '2026-11-24T14:50:50Z' }];
+    let rows: ApiTurn[] = [{ id: 'C1', session: 'c', agent: 'codex', agent_id: 'codex', folder: '/w', state: 'submitted', asked: '2026-11-24T14:50:50Z' }];
     const queue: QueueSource = { address: 'http://cockpit.test', pollMs: 10, listTurns: async () => rows, stop: async () => {} };
     const lr = liveReplay([...parentIdle, ...childRow], { listAgents: async () => SAVED });
     const r = await render(<App dataSource={lr.source} queue={queue} />);
@@ -382,14 +381,14 @@ describe('asked work across sessions', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RUNNER_WAIT_MS + 500);
     });
-    await untilAdvanced(() => line() === 'queued · waiting for a runner', 'the queued line', queue.pollMs!);
+    await untilAdvanced(() => line() === 'submitted · waiting for a runner', 'the queued line', queue.pollMs!);
     expect(dotted()).toBe(true);
     // A runner starts it.
-    rows = [{ ...rows[0], state: 'running', started: new Date(Date.now() - 3000).toISOString() }];
+    rows = [{ ...rows[0], state: 'working', started: new Date(Date.now() - 3000).toISOString() }];
     await untilAdvanced(() => /^working \d+s$/.test(line() ?? ''), 'the running line', queue.pollMs!);
     expect(dotted()).toBe(true);
     // It ends: the line and the dot go.
-    rows = [{ ...rows[0], state: 'finished', ended: new Date().toISOString() }];
+    rows = [{ ...rows[0], state: 'completed', ended: new Date().toISOString() }];
     await untilAdvanced(() => line() === null, 'the line gone', queue.pollMs!);
     expect(dotted()).toBe(false);
     r.unmount();
@@ -398,14 +397,14 @@ describe('asked work across sessions', () => {
 
 
 describe('an asked-work line names the session and why it waits', () => {
-  const at = (id: string, f: Partial<ApiTurn>): ApiTurn => ({ id, session: 'b1', agent: 'codex', agent_id: 'codex', folder: '/f', state: 'queued', ...f }) as ApiTurn;
+  const at = (id: string, f: Partial<ApiTurn>): ApiTurn => ({ id, session: 'b1', agent: 'codex', agent_id: 'codex', folder: '/f', state: 'submitted', ...f }) as ApiTurn;
   const sessions = [
     { id: 'c1', title: 'coordinator' },
     { id: 'b1', title: 'Build the export button for the reports page and its tests', origin: { kind: 'asked', session: 'c1', turn: 'T1' } },
   ] as never[];
   const turns = [
-    at('tb2', { number: 2, state: 'running', asked: '2026-11-27T10:00:00Z', started: '2026-11-27T10:00:01Z' }),
-    at('tb3', { number: 3, state: 'queued', asked: '2026-11-27T10:01:00Z', ahead: 1 }),
+    at('tb2', { number: 2, state: 'working', asked: '2026-11-27T10:00:00Z', started: '2026-11-27T10:00:01Z' }),
+    at('tb3', { number: 3, state: 'submitted', asked: '2026-11-27T10:01:00Z', ahead: 1 }),
   ];
 
   it('carries the asked session’s title and the turn it waits behind, from the turn’s own fields', async () => {
@@ -414,24 +413,24 @@ describe('an asked-work line names the session and why it waits', () => {
     const [w] = askedWork(sessions, 'c1', (s) => turns.filter((t) => t.session === s), ons, (id) => turns.find((t) => t.id === id));
     expect(w.title).toBe('Build the export button for the reports page and its tests');
     expect(w.ahead).toBe(1);
-    expect(w.behind).toEqual({ turn: 'tb2', number: 2, state: 'running' });
-    expect(askedLine(w, 'Codex', false, false, Date.now())).toBe('Codex queued · behind turn 2, running');
+    expect(w.behind).toEqual({ turn: 'tb2', number: 2, state: 'working' });
+    expect(askedLine(w, 'Codex', false, false, Date.now())).toBe('Codex submitted · behind turn 2, working');
     // Behind a turn the list does not have: how many, not which.
-    expect(askedLine({ ...w, behind: undefined, ahead: 2 }, 'Codex', true, false, Date.now())).toBe('Codex review queued · behind 2 earlier turns');
+    expect(askedLine({ ...w, behind: undefined, ahead: 2 }, 'Codex', true, false, Date.now())).toBe('Codex review submitted · behind 2 earlier turns');
     // Nothing ahead: the wait for a runner, as before.
     expect(askedLine({ ...w, behind: undefined, ahead: undefined }, 'Codex', false, false, Date.now(), RUNNER_WAIT_MS + 1)).toBe(
-      'Codex queued · waiting for a runner'
+      'Codex submitted · waiting for a runner'
     );
   });
 
   it('the line shows the title first, cut short, whole on hover', async () => {
     const s = { id: 'c1', title: 'coordinator', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage() } as unknown as SessionDetail;
-    const asked = [{ id: 'b1', agent: 'codex', state: 'queued' as const, title: sessions[1]['title' as never] as unknown as string, ahead: 1, behind: { turn: 'tb2', number: 2, state: 'running' } }];
+    const asked = [{ id: 'b1', agent: 'codex', state: 'submitted' as const, title: sessions[1]['title' as never] as unknown as string, ahead: 1, behind: { turn: 'tb2', number: 2, state: 'working' } }];
     const r = await render(<ConvoColumn session={s} selectedTurn={null} onSelectTurn={() => {}} asked={asked} />);
     const t = r.container.querySelector('.m-asked .asked-title')!;
     expect(t.getAttribute('title')).toBe('Build the export button for the reports page and its tests');
     expect(t.textContent).toBe('Build the export button for the reports page…');
-    expect(r.container.querySelector('.m-asked')!.textContent).toContain('queued · behind turn 2, running');
+    expect(r.container.querySelector('.m-asked')!.textContent).toContain('submitted · behind turn 2, working');
     r.unmount();
   });
 });
