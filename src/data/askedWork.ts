@@ -8,6 +8,60 @@ import { CockpitEvent, SessionSummary } from '../types';
 import { ApiOn, ApiTurn } from './jobs';
 import { pairToolCalls } from './turns';
 import { formatElapsed, RUNNER_WAIT_MS, steadyNow } from './liveStatus';
+import { statusLabel, statusOf, statusOpen } from './threadStatus';
+
+// One thread under asked work, in the tree of asks below it: the thread its
+// agent asked in turn, and so on down. doing is what it does now: running,
+// queued, waiting on its own asks, or its status.
+export interface WaitNode {
+  id: string;
+  agent?: string;
+  harness?: string;
+  doing: 'running' | 'queued' | 'waiting' | string;
+  below: WaitNode[];
+}
+
+// The threads `session` asked for that are still at work, each with its own
+// subtree: a turn of it queued or running, its run open, its latest ask not
+// answered yet (thread status working or waiting-for-approval), or a thread
+// below it at work. A builder whose own turn ended while it waits on its
+// reviewer is still at work. seen guards against a loop in the records.
+export function waitTree(
+  sessions: SessionSummary[],
+  session: string,
+  turnsOf?: (session: string) => ApiTurn[],
+  seen: Set<string> = new Set([session])
+): WaitNode[] {
+  const out: WaitNode[] = [];
+  for (const s of sessions) {
+    if (s.origin?.kind !== 'asked' || s.origin.session !== session || seen.has(s.id)) continue;
+    seen.add(s.id);
+    const turns = turnsOf?.(s.id) ?? [];
+    const running = turns.find((t) => t.state === 'running');
+    const queued = turns.find((t) => t.state === 'queued');
+    const below = waitTree(sessions, s.id, turnsOf, seen);
+    const st = statusOf(s);
+    if (!running && !queued && !s.open && !statusOpen(st) && below.length === 0) continue;
+    const doing = running || s.open ? 'running' : queued ? 'queued' : below.length > 0 ? 'waiting' : statusLabel(st!, s.unanswered);
+    out.push({
+      id: s.id,
+      agent: s.first_agent_id ?? (running ?? queued ?? turns[0])?.agent_id ?? s.agent,
+      harness: (running ?? queued ?? turns[0])?.agent ?? s.first_agent ?? s.agent,
+      doing,
+      below,
+    });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+// The subtree as words, each thread named by name(): "Reviewer (Codex),
+// running", or deeper, "Builder, waiting on Reviewer (Codex), running".
+// Threads side by side are joined with "; ".
+export function waitTreeLine(nodes: WaitNode[], name: (n: WaitNode) => string): string {
+  return nodes
+    .map((n) => `${name(n)}, ${n.doing === 'waiting' && n.below.length > 0 ? `waiting on ${waitTreeLine(n.below, name)}` : n.doing}`)
+    .join('; ');
+}
 
 export interface AskedWork {
   // The asked session.
@@ -20,7 +74,12 @@ export interface AskedWork {
   turn?: string;
   // The watched turn is a review (review_turn), from the turn list.
   review?: boolean;
-  state: 'queued' | 'running';
+  // waiting: no turn of the thread runs, but it is still at work on the ask:
+  // its status says so, or it waits on work it asked for in turn (below).
+  state: 'queued' | 'running' | 'waiting';
+  // The threads it asked for in turn that are still at work, with theirs
+  // (waitTree). Absent when there are none.
+  below?: WaitNode[];
   // When the work started running (ms), when the turn list says.
   sinceMs?: number;
   // The asked session's title, from the sessions list.
@@ -96,11 +155,15 @@ export function askedWork(
       turn: (running ?? queued)?.id,
       harness: (running ?? queued ?? turns[0])?.agent ?? s.agent,
     };
+    const below = waitTree(sessions, s.id, turnsOf, new Set([session, s.id]));
+    const more = below.length > 0 ? { below } : {};
     if (running || s.open) {
       const at = running?.started ? Date.parse(running.started) : NaN;
-      out.push({ ...base, state: 'running', sinceMs: isNaN(at) ? undefined : at });
+      out.push({ ...base, state: 'running', sinceMs: isNaN(at) ? undefined : at, ...more });
     } else if (turns.some((t) => t.state === 'queued')) {
-      out.push({ ...base, state: 'queued', ...waitOf(turns.find((t) => t.state === 'queued'), turns) });
+      out.push({ ...base, state: 'queued', ...waitOf(turns.find((t) => t.state === 'queued'), turns), ...more });
+    } else if (below.length > 0 || statusOpen(statusOf(s))) {
+      out.push({ ...base, state: 'waiting', ...more });
     }
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
@@ -143,6 +206,28 @@ function waitedOn(
     if (on.turn) add(on, turnById(on.turn));
     // An on over a whole session: each of its turns still queued or running.
     else if (on.filter?.session) for (const t of turnsOf?.(on.filter.session) ?? []) add(on, t);
+  }
+  // A thread whose turns all ended but which is still at work (its status, or
+  // asks of its own): one waiting row, so a builder waiting on its reviewer
+  // stays in view. Only a thread one of this session's ons covers: work a
+  // coordinator handed over to another is the other's to show.
+  const listed = new Set(out.map((w) => w.id));
+  const covered = new Set<string>();
+  for (const on of ons) {
+    if (on.event !== 'turn.completed' || on.session !== session) continue;
+    if (on.filter?.session) covered.add(on.filter.session);
+    const t = on.turn ? turnById(on.turn) : undefined;
+    if (t) covered.add(t.session);
+  }
+  for (const n of waitTree(sessions, session, turnsOf)) {
+    if (listed.has(n.id) || !covered.has(n.id) || n.doing === 'running' || n.doing === 'queued') continue;
+    const row = sessions.find((s) => s.id === n.id);
+    out.push({ id: n.id, agent: n.agent, by: row?.origin?.turn, title: row?.title || undefined, harness: n.harness, state: 'waiting' });
+  }
+  // Every row carries the threads below it still at work.
+  for (const w of out) {
+    const below = waitTree(sessions, w.id, turnsOf, new Set([session, w.id]));
+    if (below.length > 0) w.below = below;
   }
     // One session after another; within a session, the turn list's own order
   // (the one the conversation's queue follows), not a sort of ours.
@@ -191,6 +276,7 @@ export function queuedWaitMs(id: string, at = steadyNow()): number {
 // until it has been queued RUNNER_WAIT_MS (waitedMs), then "Codex queued ·
 // waiting for a runner". With no waitedMs it names the runner at once.
 export function askedLine(w: AskedWork, name: string, review: boolean, askerRunning: boolean, now: number, waitedMs?: number): string {
+  if (w.state === 'waiting') return `${name} is waiting`;
   if (w.state === 'queued') {
     if (askerRunning) return `${name}${review ? ' review' : ''} queued · starts when this turn ends`;
     // Behind its own session's earlier turns: says which, from the turn list.
@@ -238,6 +324,7 @@ export function waitingSessions(asked: AskedWork[]): WaitingSession[] {
 // What a waited-on session is doing, without naming the agent (the row names
 // it): "working 18m 3s", "reviewing 2m", "queued · behind turn 2, running".
 export function askedDoing(w: AskedWork, review: boolean, askerRunning: boolean, now: number, waitedMs?: number): string {
+  if (w.state === 'waiting') return 'waiting';
   if (w.state === 'running') {
     const what = review ? 'reviewing' : 'working';
     return w.sinceMs !== undefined ? `${what} ${formatElapsed(now - w.sinceMs)}` : what;

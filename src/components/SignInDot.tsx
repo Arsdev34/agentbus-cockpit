@@ -21,8 +21,9 @@ export interface SignIn {
 const apiKeyLabel: Record<string, string> = { claude: 'Anthropic API key', codex: 'OpenAI API key', agy: 'Gemini API key' };
 const apiKeyName: Record<string, string> = { claude: 'anthropic', codex: 'openai', agy: 'gemini' };
 
-// loginOf is a CLI's own sign-in on its machine as one word: yes, no or
-// unknown, from login, or from signed_in on a service before 0.6.11.
+// loginOf is a CLI's own sign-in on its machine as one word: yes, no,
+// ineligible or unknown, from login, or from signed_in on a service before
+// 0.6.11.
 export function loginOf(h: RunnerHarness): string {
   if (h.login) return h.login;
   if (h.signed_in === true) return 'yes';
@@ -30,25 +31,66 @@ export function loginOf(h: RunnerHarness): string {
   return 'unknown';
 }
 
+// ineligibleWords is a login of ineligible in plain words: signed in, with
+// an account the vendor says cannot use the tool (agy and Google today).
+export function ineligibleWords(harness: string): string {
+  return `not eligible: verify this ${harness === 'agy' ? 'Google ' : ''}account`;
+}
+
+// cantCheck is whether a login is unknown because the tool has no status
+// command: nothing can check it, which is not the same as not signed in.
+export function cantCheck(h: RunnerHarness): boolean {
+  return loginOf(h) === 'unknown' && h.reason === 'no_status_command';
+}
+
+// notReported is whether a machine has not yet reported a CLI: the runner
+// probes its CLIs a few seconds after it starts, and until control holds
+// that report nothing is known, which is not the same as not signed in. The
+// one place this is decided: the API says it as reason not_reported on the
+// CLI's row, and a machine with no report yet has no rows and no report
+// time.
+export function notReported(r: RunnerInfo, h: RunnerHarness | undefined): boolean {
+  if (h) return loginOf(h) === 'unknown' && h.reason === 'not_reported';
+  return !r.reported_at && !(r.harnesses?.length);
+}
+
+// usesOwnLogin is whether an access signs in with the tool's own login on
+// the machine (an agent on a plan), rather than a key or nothing at all. An
+// access the service marks not available is no login an agent can use.
+export function usesOwnLogin(access: { kind: string; disabled?: boolean } | undefined): boolean {
+  return access?.kind === 'subscription' && !access.disabled;
+}
+
 // OwnSignIn is what the machines report of one tool's own sign-in: the
-// machines where it is signed in, and those where it is installed but not.
+// machines where it is signed in, those where it is installed but not, and
+// those where its account is not eligible. checking: the machines that have
+// not reported the tool yet.
 export interface OwnSignIn {
   yes: string[];
   no: string[];
+  ineligible: string[];
+  checking: string[];
 }
 
 // ownSignIn reads it from the machines' reports. Undefined while nothing is
 // read, or when the service lists no machines.
 export function ownSignIn(harness: string, machines: RunnerInfo[] | null | undefined): OwnSignIn | undefined {
   if (!machines) return undefined;
-  const out: OwnSignIn = { yes: [], no: [] };
+  const out: OwnSignIn = { yes: [], no: [], ineligible: [], checking: [] };
   for (const r of machines) {
     if (r.role === 'connector') continue;
     const h = r.harnesses?.find((x) => x.name === harness);
+    // Only a machine that is online is about to report: an offline one
+    // that never reported says nothing, rather than checking for ever.
+    if (r.online && notReported(r, h)) {
+      out.checking.push(r.name);
+      continue;
+    }
     if (!h || (!h.found && !h.login)) continue;
     const l = loginOf(h);
     if (l === 'yes') out.yes.push(r.name);
     else if (l === 'no') out.no.push(r.name);
+    else if (l === 'ineligible') out.ineligible.push(r.name);
   }
   return out;
 }
@@ -67,6 +109,7 @@ export function signInOf(
     const h = harnessName(agent.harness);
     if (own.yes.length > 0) return { ok: true, title: `${h} is signed in on ${own.yes.join(', ')}` };
     if (own.no.length > 0) return { ok: false, title: `${h} is not signed in on ${own.no.join(', ')}` };
+    if (own.ineligible.length > 0) return { ok: false, title: `${h} on ${own.ineligible.join(', ')}: ${ineligibleWords(agent.harness)}` };
     // No machine says either way: nothing to say.
     return undefined;
   }

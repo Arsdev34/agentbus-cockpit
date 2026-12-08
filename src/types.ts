@@ -167,6 +167,9 @@ export interface TurnOrigin {
   // result: the kind of the work's turn, turn or review, and the agent.
   turnKind?: string;
   agent?: string;
+  // result: the id of the message the delivered work answers (the ask), from
+  // origin.reply_to. Absent in records from before 0.6.14.
+  replyTo?: string;
 }
 
 // One answer of a turn: the whole text of a reply that ended it, and when.
@@ -265,9 +268,17 @@ export interface SessionSummary {
   archived?: boolean;
   // The origin of the session's first turn (GET /api/v0/sessions): kind asked
   // when an agent's turn asked for this session (ask_agent). Absent for a
-  // session the person started. The list shows only sessions without an asked
-  // origin; an asked session is reached from the ask inside its asking session.
+  // session the person started. The list shows every session; an asked one
+  // links back to the session that asked.
   origin?: TurnOrigin;
+  // The thread's status, the status of its latest ask (0.6.14): one of the
+  // words in data/threadStatus.ts. Absent from an older service.
+  status?: string;
+  // The seq of the change that set status. Absent with status.
+  status_seq?: number;
+  // The cockpit's own: the latest session.status_changed said AgentBus set
+  // input-required because the session settled unanswered.
+  unanswered?: boolean;
 }
 
 // GET /api/v0/sessions: the rows and the cursor (store, seq) they were computed at.
@@ -327,8 +338,9 @@ export interface RunnerHarness {
   found: boolean;
   version?: string;
   signed_in?: boolean;
-  // yes, no or unknown: the CLI's own login on that machine, which a plan
-  // turn uses. reason says why it is unknown; since, when it took this value.
+  // yes, no, ineligible or unknown: the CLI's own login on that machine,
+  // which a plan turn uses. ineligible: logged in with an account the vendor
+  // says cannot use it (agy only). reason says why it is unknown; since, when it took this value.
   login?: string;
   since?: string;
   reason?: string;
@@ -700,6 +712,10 @@ export interface ContextWindow {
   compaction_pct?: number; // rounded percent of the window
   compaction_source?: string; // 'vendor' | 'default'
   compaction_is_default: boolean;
+  // AgentBus's own history budget the turn ran under, as it recorded it at
+  // its start. Absent for a turn that recorded none: never today's setting.
+  history_budget?: number; // share (0..1)
+  history_budget_pct?: number; // rounded percent of the window
 }
 
 // One turn's context: its size, cache split and what its largest prompt holds.

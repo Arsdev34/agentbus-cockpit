@@ -3,13 +3,14 @@ import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AgentsColumn } from '../components/AgentsColumn';
+import { NewSessionDialog } from '../components/NewSessionDialog';
 import { useRunners } from '../components/RunnersList';
 import { ReplayDataSource } from '../data/ReplayDataSource';
 import { pageOf, tabOf } from '../page';
 import { ApiTurn } from '../data/jobs';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { versionLabel } from '../utils/format';
-import { RunnerInfo } from '../types';
+import { RunnerInfo, SavedAgent } from '../types';
 import { ev, flush, jsonl, MachinesView, render } from './helpers';
 
 const runners: RunnerInfo[] = [
@@ -233,15 +234,52 @@ describe('the picked machine', () => {
 
   it('shows each folder on the machine with its copy method and why its report is stale', async () => {
     const folders = [
-      { ref: 'fld_0000000000000001', name: 'app', machine: 'con_8a7b6c5d4e3f2a10', method: 'clone', fallback: 'copy', reason: 'stale' },
-      { ref: 'fld_0000000000000002', name: 'web', machine: 'con_8a7b6c5d4e3f2a10' },
-      { ref: 'fld_0000000000000003', name: 'elsewhere', machine: 'con_0000000000000009', method: 'overlay' },
+      { ref: 'fld_0000000000000001', name: 'app', machine: 'con_8a7b6c5d4e3f2a10', method: 'clone', fallback: 'copy', reason: 'stale', used: new Date(Date.now() - 5 * 60_000).toISOString(), missing: false },
+      { ref: 'fld_0000000000000002', name: 'web', machine: 'con_8a7b6c5d4e3f2a10', missing: false },
+      { ref: 'fld_0000000000000003', name: 'elsewhere', machine: 'con_0000000000000009', method: 'overlay', missing: false },
+      { ref: 'fld_0000000000000004', name: 'gone', machine: 'con_8a7b6c5d4e3f2a10', method: 'clone', fallback: 'copy', used: new Date(Date.now() - 5 * 60_000).toISOString(), missing: true },
     ];
     const r = await render(<MachinesView runners={[{ ...full, machine: 'con_8a7b6c5d4e3f2a10' }]} error={null} folders={folders} />);
+    expect([...r.container.querySelectorAll('.rn-folders thead th')].map((x) => x.textContent)).toEqual(['Folder', 'Method', 'Last used']);
     const rows = [...r.container.querySelectorAll('.rn-folders tbody tr')];
-    expect(rows.map((x) => x.getAttribute('data-folder'))).toEqual(['fld_0000000000000001', 'fld_0000000000000002']);
+    expect(rows.map((x) => x.getAttribute('data-folder'))).toEqual(['fld_0000000000000001', 'fld_0000000000000002', 'fld_0000000000000004']);
     expect(rows[0].textContent).toContain('clone · else copy · stale');
+    expect(rows[0].textContent).toContain('5 min ago');
     expect(rows[1].textContent).toContain('not reported');
+    expect(rows[1].querySelector('td.t')!.textContent).toBe('—');
+    // A missing folder says so in place of how it is copied, and no remove control.
+    expect(rows[2].children[1].textContent).toBe('folder missing');
+    expect(rows[2].textContent).not.toContain('clone');
+    expect(rows[2].querySelector('button')).toBeNull();
+  });
+
+  it('leaves a missing folder out of New session', async () => {
+    const folders = [
+      { ref: 'fld_0000000000000001', name: 'app', used: new Date().toISOString(), missing: false },
+      { ref: 'fld_0000000000000004', name: 'gone', used: new Date().toISOString(), missing: true },
+    ];
+    const paths = new Map([
+      ['fld_0000000000000001', '/w/app'],
+      ['fld_0000000000000004', '/w/gone'],
+    ]);
+    // Offered neither as a recent path nor, with no recent path, as a listed folder.
+    for (const recent of [['/w/gone', '/w/app'], []]) {
+      const r = await render(
+        <NewSessionDialog
+          loadAgents={async () => [{ id: 'claude', name: 'Claude Code', harness: 'claude' } as SavedAgent]}
+          folders={folders}
+          folderPaths={paths}
+          recentFolders={() => recent}
+          onStart={async () => {}}
+          onClose={() => {}}
+        />
+      );
+      await flush();
+      const picks = [...r.container.querySelectorAll('.nd-recent button')].map((b) => b.textContent);
+      expect(picks.some((t) => t?.includes('app'))).toBe(true);
+      expect(picks.some((t) => t?.includes('gone'))).toBe(false);
+      r.unmount();
+    }
   });
 
   it('says a machine runs an older AgentBus', async () => {
@@ -440,6 +478,27 @@ describe('the Machines page in the app', () => {
     expect(window.location.pathname).toBe('/settings');
     expect(r.container.querySelector('.pg-list [data-part="machines"]')).toBeNull();
     expect(r.container.querySelector('.rn-machines')).toBeNull();
+  });
+});
+
+describe('the Sandbox tab', () => {
+  it('names the rule that never runs Forbid, as the API does', async () => {
+    window.history.replaceState(null, '', '/settings#sandbox');
+    const tagged = <T,>(value: T) => ({ value, etag: '"1"' });
+    const src = Object.assign(new ReplayDataSource(jsonl([ev({ seq: 1, session: 'st', kind: 'session.registered', agent: 'claude', folder: '/w' })])), {
+      getSettings: vi.fn(async () => tagged({ version: 1 })),
+      getPolicy: vi.fn(async () => tagged({ allow: [], ask: [], forbid: [], agent_api: { apply: false } })),
+      patchPolicy: vi.fn(async () => tagged({})),
+      getInstructions: vi.fn(async () => tagged('')),
+      putInstructions: vi.fn(async () => tagged('')),
+    });
+    const r = await render(<App dataSource={src} />);
+    await flush();
+    await flush();
+    const page = r.container.querySelector('#page[aria-label="Settings"]')!;
+    expect(page.textContent).toContain('Forbid');
+    expect(page.textContent).toContain('Forbid wins, then Ask, then Allow.');
+    expect(page.textContent).not.toContain('Refuse');
   });
 });
 

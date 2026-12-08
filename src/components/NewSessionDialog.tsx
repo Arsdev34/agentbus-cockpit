@@ -133,7 +133,10 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   // them on a service that names no machine. At most ten recent paths,
   // newest first, from the record; from this browser only when the record
   // cannot say.
-  const folders = byMachine ? allFolders.filter((f) => f.machine === machine) : allFolders;
+  // A folder its machine reports missing is never offered, nor a recent path
+  // that is one.
+  const onMachine = byMachine ? allFolders.filter((f) => f.machine === machine) : allFolders;
+  const folders = onMachine.filter((f) => !f.missing);
   const recent = useMemo(
     () => fromRecord?.(byMachine ? machine : undefined) ?? recentFolders(byMachine ? machine : undefined),
     [fromRecord, byMachine, machine]
@@ -221,7 +224,8 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   const listedPick = (f: FolderInfo): FolderPick => ({ key: `ref:${f.ref}`, where: { ref: f.ref, machine: f.machine }, name: f.name || f.ref, path: pathOf(f), ref: f.ref });
   const recentEntries: FolderPick[] = [];
   const seenPicks = new Set<string>();
-  for (const p of recent.filter((x) => !isAgentBusCopy(x))) {
+  const missingPaths = new Set(onMachine.flatMap((f) => (f.missing && pathOf(f) ? [cleanPath(pathOf(f)!)] : [])));
+  for (const p of recent.filter((x) => !isAgentBusCopy(x) && !missingPaths.has(cleanPath(x)))) {
     const f = listedFor(p);
     const e: FolderPick = f ? listedPick(f) : { key: `path:${cleanPath(p)}`, where: { path: p }, name: cleanPath(p).split('/').pop() || p, path: p };
     if (!seenPicks.has(e.key)) {

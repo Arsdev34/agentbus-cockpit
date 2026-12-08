@@ -293,23 +293,24 @@ describe('asked work across sessions', () => {
     expect((await lr.source.getTurns('c')).turns[0].origin).toEqual({ kind: 'asked', session: 'p', turn: 'T1', turnKind: undefined, agent: undefined });
   });
 
-  it('the list shows only the person session; a finished asked child opens from its result', async () => {
+  it('the list shows every thread, the asked child too; a finished asked child opens from its result', async () => {
     const lr = liveReplay([...parent, ...child('c', 'C1')], { listAgents: async () => SAVED });
     const r = await render(<App dataSource={lr.source} />);
     // The person's session is shown, with its two delivered results as text.
     await until(() => shownSession(r.container) === 'p' && r.container.querySelectorAll('.m-origin').length === 2, 'the parent');
     const listed = () => Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
     expect(listed()).toContain('p');
-    expect(listed()).not.toContain('c');
+    // Every thread is listed: the one another agent asked for too.
+    expect(listed()).toContain('c');
     // The finished child shows no waiting line; its result links to it.
     expect(r.container.querySelector('.m-asked')).toBeNull();
     const link = r.container.querySelector<HTMLButtonElement>('.m-origin .origin-link[data-session-link="c"]')!;
     expect(link).not.toBeNull();
     await act(async () => link.click());
     await until(() => shownSession(r.container) === 'c', 'the asked child open');
-    // It opens and stays open, and it is still off the list.
+    // It opens and stays open, and it is on the list.
     expect(r.container.querySelector('.m-origin')!.textContent).toBe('Asked by another agent');
-    expect(listed()).not.toContain('c');
+    expect(listed()).toContain('c');
     await flushTurns();
     expect(shownSession(r.container)).toBe('c');
     // Its "Asked by another agent" leads back to the session that asked.
@@ -334,7 +335,7 @@ describe('asked work across sessions', () => {
       'the asking session with a waiting line'
     );
     const listed = () => Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
-    expect(listed()).not.toContain('c'); // the asked child stays off the list
+    expect(listed()).toContain('c'); // the asked child is listed too
     expect(r.container.querySelector('#c-waiting')).toBeNull(); // no line above the conversation
     expect(r.container.querySelectorAll('.m-origin').length).toBe(0); // no result delivered yet
     // The child's run ends: the waiting line goes.
@@ -356,7 +357,7 @@ describe('asked work across sessions', () => {
     await act(async () => r.container.querySelector<HTMLButtonElement>('.m-asked .origin-link')!.click());
     await until(() => shownSession(r.container) === 'c', 'the asked session open');
     const listed = Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
-    expect(listed).not.toContain('c');
+    expect(listed).toContain('c');
     r.unmount();
   });
 

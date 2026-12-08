@@ -109,7 +109,7 @@ describe('sending a "!" message', () => {
     expect(r.container.querySelector('.tb.pending .tb-state')?.textContent).toBe('waiting for the command');
   });
 
-  it('sends a message without "!" to the agent picked, as before', async () => {
+  it('sends a message without "!" to the session\'s own agent: it names none', async () => {
     const onSend = vi.fn(async () => ({ session: 'p', turn: 't_2', state: 'queued' as const }));
     const r = await render(
       <ConvoColumn session={session([turn()])} resumable selectedTurn={null} onSelectTurn={() => {}} onSend={onSend} agents={agents} />
@@ -118,7 +118,7 @@ describe('sending a "!" message', () => {
     await submit(r.container);
     const [prompt, agent] = onSend.mock.calls[0] as unknown as [string, string, string];
     expect(prompt).toBe('ls');
-    expect(agent).toBe('ag_claude');
+    expect(agent).toBeUndefined();
   });
 
   it('sends "!" alone to the agent: it has no line to run', async () => {
@@ -128,10 +128,10 @@ describe('sending a "!" message', () => {
     );
     await type(r.container.querySelector('#input') as HTMLTextAreaElement, '!');
     await submit(r.container);
-    expect(onSend.mock.calls[0] as unknown).toEqual(['!', 'ag_claude', expect.any(String)]);
+    expect(onSend.mock.calls[0] as unknown).toEqual(['!', undefined, expect.any(String)]);
   });
 
-  it('needs no agent picked: a session whose agent was removed still runs a line', async () => {
+  it('a session whose agent was removed still runs a line on the shell agent', async () => {
     const onSend = vi.fn(async () => ({ session: 'p', turn: 't_bang', state: 'queued' as const }));
     const r = await render(
       <ConvoColumn
@@ -145,8 +145,6 @@ describe('sending a "!" message', () => {
     );
     const input = r.container.querySelector('#input') as HTMLTextAreaElement;
     const go = () => r.container.querySelector('#c-reply form button[type="submit"]') as HTMLButtonElement;
-    await type(input, 'pwd');
-    expect(go().disabled).toBe(true);
     await type(input, '!pwd');
     expect(go().disabled).toBe(false);
     await submit(r.container);

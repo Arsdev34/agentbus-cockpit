@@ -4,6 +4,7 @@ import { ReplayDataSource } from '../data/ReplayDataSource';
 import { CockpitEvent, DataSource, EventSelection, SessionDetail } from '../types';
 import { MachinesProps, useMachines } from '../components/MachinesTab';
 import { onTestFailed, vi } from 'vitest';
+import { getCurrentTest } from 'vitest/suite';
 
 let n = 0;
 // A minimal event. Time advances one second per call so durations are stable.
@@ -96,11 +97,35 @@ export async function flushTurns(n = 10): Promise<void> {
 // (testTimeout in vite.config.ts), and the failure names what it waited for.
 // Time the code needs to move comes from the test's fake clock, never from here.
 export async function until(check: () => boolean, what: string): Promise<void> {
+  await waitFor(check, what, testSignal());
+}
+
+// The running test's own signal, which vitest aborts when the test is cut
+// off at its limit (or the run is stopped).
+function testSignal(): AbortSignal | undefined {
+  return getCurrentTest()?.context.signal;
+}
+
+// waitFor runs step after each check that does not hold yet, until signal
+// aborts. With the test's signal, the loop ends with its test: a test cut off
+// at its limit leaves no loop behind that turns on, or moves a later test's
+// fake clock. A step that has more than one part checks the signal between
+// them.
+export async function waitFor(
+  check: () => boolean,
+  what: string,
+  signal: AbortSignal | undefined,
+  step: (signal: AbortSignal | undefined) => Promise<void> = flush,
+): Promise<void> {
   let done = false;
   onTestFailed(() => {
     if (!done) console.error(`still waiting for ${what}`);
   });
-  while (!check()) await flush();
+  for (;;) {
+    if (signal?.aborted) throw new Error(`stopped waiting for ${what}: its test ended`);
+    if (check()) break;
+    await step(signal);
+  }
   done = true;
 }
 
@@ -121,17 +146,19 @@ export async function untilPopstate(step: () => Promise<void> | void, what: stri
 // As until, under vi.useFakeTimers: each turn also moves the fake clock on by
 // stepMs, for code that waits on its own timers (a retry, a poll) on the way.
 export async function untilAdvanced(check: () => boolean, what: string, stepMs: number): Promise<void> {
-  let done = false;
-  onTestFailed(() => {
-    if (!done) console.error(`still waiting for ${what}`);
-  });
-  while (!check()) {
+  await waitFor(check, what, testSignal(), clockStep(stepMs));
+}
+
+// clockStep is untilAdvanced's step: one turn of the event loop, then the
+// fake clock moved on by stepMs, unless the wait was stopped in between.
+export function clockStep(stepMs: number): (signal: AbortSignal | undefined) => Promise<void> {
+  return async (signal) => {
     await flush();
+    if (signal?.aborted) return;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(stepMs);
     });
-  }
-  done = true;
+  };
 }
 
 // The parent's side of a RightPanel selection, as App keeps it: every select

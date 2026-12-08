@@ -24,6 +24,8 @@ export interface ApiOrigin {
   // A turn.started stored before 0.4 names the work's kind as job_kind.
   job_kind?: string;
   agent?: string;
+  // result: the message the delivered work answers (0.6.14).
+  reply_to?: string;
 }
 
 // A turn's origin as the screens read it; a kind this cockpit does not know is
@@ -31,7 +33,14 @@ export interface ApiOrigin {
 export function turnOrigin(o: unknown): TurnOrigin | undefined {
   const a = o as ApiOrigin | undefined;
   if (!a || typeof a !== 'object' || (a.kind !== 'asked' && a.kind !== 'result')) return undefined;
-  return { kind: a.kind, session: a.session, turn: a.turn, turnKind: a.turn_kind ?? a.job_kind, agent: a.agent };
+  return {
+    kind: a.kind,
+    session: a.session,
+    turn: a.turn,
+    turnKind: a.turn_kind ?? a.job_kind,
+    agent: a.agent,
+    ...(a.reply_to ? { replyTo: a.reply_to } : {}),
+  };
 }
 
 // Kinds that belong to the session, not to any turn.

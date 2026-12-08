@@ -53,7 +53,7 @@ describe('the message box', () => {
       },
     });
     const r = await render(<App dataSource={source()} />);
-    await until(() => r.container.querySelector('#c-reply .next-agent') !== null, 'the picker');
+    await until(() => r.container.querySelector('#c-reply .go') !== null, 'the box');
     const input = r.container.querySelector('#input') as HTMLTextAreaElement;
     expect(input.rows).toBe(1);
     expect(input.style.height).toBe('20px');
@@ -64,14 +64,15 @@ describe('the message box', () => {
     r.unmount();
   });
 
-  it('puts the agent picker and Send in one row after the text, in that order', async () => {
+  it('puts Send in a row after the text, with no agent picker: a session keeps its one agent', async () => {
     const r = await render(<App dataSource={source()} />);
-    await until(() => r.container.querySelector('#c-reply .next-agent') !== null, 'the picker');
+    await until(() => r.container.querySelector('#c-reply .go') !== null, 'the box');
     const form = r.container.querySelector('#c-reply form')!;
     const row = form.querySelector(':scope > .box-row')!;
     expect(row).not.toBeNull();
     expect(row.previousElementSibling!.id).toBe('input');
-    expect(row.querySelector('.next-agent-at')!.nextElementSibling!.className).toBe('go');
+    expect(row.querySelector('.next-agent, .next-agent-at, [name="next_agent"]')).toBeNull();
+    expect(row.querySelector('.go')).not.toBeNull();
     r.unmount();
   });
 });

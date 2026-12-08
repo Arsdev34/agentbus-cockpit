@@ -13,3 +13,6 @@ dist
 # local, internal-only agent rules (CLAUDE.local.md is a symlink to AGENTS.local.md)
 /AGENTS.local.md
 /CLAUDE.local.md
+
+# TypeScript build state
+tsconfig.tsbuildinfo

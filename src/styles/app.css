@@ -1401,3 +1401,22 @@ input:not([type="checkbox"]):not([type="radio"]):focus-visible, textarea:focus-v
 .wait-row .asked-waiting { color: var(--ink3); }
 .wait-turns { margin: 0 0 0.25rem 5rem; display: flex; flex-direction: column; gap: 0.125rem; font-size: var(--fs-s); color: var(--ink3); }
 .wait-group > .wait-row ~ .wait-row { margin-left: 5rem; }
+
+/* ---------- threads: status, the session's agent, reply cards, agent filter (0.6.14) ---------- */
+.thread-status { font-size: var(--fs-s); color: var(--ink3); white-space: nowrap; }
+.thread-status.ok { color: var(--green); }
+.thread-status.warn { color: var(--amber); }
+.thread-status.bad { color: var(--bad); }
+#c-head .c-agent { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--fs-s); color: var(--ink2); white-space: nowrap; flex: none; }
+#c-head .thread-status, #c-head .origin-link { flex: none; font-size: var(--fs-s); }
+.tb .reply-card { margin: 0 0 0.25rem; }
+.reply-card .reply-h { display: grid; grid-template-columns: minmax(3.25rem, max-content) minmax(0, 1fr) auto; gap: 0.625rem; align-items: baseline; }
+.reply-card .reply-h b { color: var(--ink); font-weight: 600; }
+.reply-card .reply-h .d.ok { color: var(--green); }
+.reply-card .reply-h .d.warn { color: var(--amber); }
+.reply-card .md-reply { margin: 0.25rem 0 0 3.875rem; }
+.reply-card .reply-foot { margin: 0.25rem 0 0 3.875rem; font-size: var(--fs-s); }
+#sessions .list-agent { margin: 0 0 0.375rem; }
+.reply-card .reply-more { margin: 0 0 0 3.875rem; color: var(--ink3); }
+.tb .reply-card .reply-body { font-size: 0.9375rem; line-height: 1.5; }
+.tb .reply-card .reply-body p { margin: 0 0 0.375rem; }

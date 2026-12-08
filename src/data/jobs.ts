@@ -25,6 +25,9 @@ export interface ApiTurn {
   folder: string;
   folder_ref?: string;
   origin?: ApiOrigin;
+  // The id of the turn's message (0.6.14): an answer delivered to the asker
+  // names it in origin.reply_to.
+  message?: string;
   // The whole prompt and reply are not on the list: GET /api/v0/turns/{id}
   // serves them, read from the record. The list carries facts only.
   prompt?: string;

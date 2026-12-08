@@ -667,7 +667,9 @@ export class LiveDataSource implements DataSource {
     // Never '*' in its place: that would overwrite a change made elsewhere.
     const tag = res.headers.get('ETag');
     if (!tag) throw new Error('agentbus sent no ETag (an older AgentBus, or a proxy that drops it)');
-    return { value: await res.json(), etag: tag };
+    const v = Number(res.headers.get('Settings-Version') ?? '');
+    const version = res.headers.has('Settings-Version') && Number.isSafeInteger(v) ? v : undefined;
+    return { value: await res.json(), etag: tag, ...(version === undefined ? {} : { version }) };
   }
 
   async getSettings(): Promise<Versioned<SettingsInfo>> {
@@ -688,7 +690,7 @@ export class LiveDataSource implements DataSource {
 
   async getInstructions(): Promise<Versioned<string>> {
     const r = await this.versioned<{ text: string }>('GET', '/api/v0/settings/instructions');
-    return { value: r.value.text ?? '', etag: r.etag };
+    return { ...r, value: r.value.text ?? '' };
   }
 
   // GET and PUT /api/v0/settings/compaction: the compaction points and the
@@ -704,7 +706,7 @@ export class LiveDataSource implements DataSource {
 
   async putInstructions(text: string, etag: string): Promise<Versioned<string>> {
     const r = await this.versioned<{ text: string }>('PUT', '/api/v0/settings/instructions', etag, { text });
-    return { value: r.value.text ?? text, etag: r.etag };
+    return { ...r, value: r.value.text ?? text };
   }
 
 

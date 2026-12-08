@@ -31,6 +31,7 @@ import { addLiveEvent, LiveTurns, mergeLive, noteEventTime } from './data/liveSt
 import { workspaceTasks } from './data/workspaceTasks';
 import { keepRows, turnTotal } from './data/turnRows';
 import { askedWork } from './data/askedWork';
+import { LiveThreadStatus, STATUS_CHANGED, statusFromEvent, statusOf, withLiveStatus } from './data/threadStatus';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
@@ -51,6 +52,7 @@ import {
   SessionEventsOptions,
   SessionList,
   SessionSummary,
+  TurnOrigin,
   ShellRun,
   Started,
   SubscriptionList,
@@ -118,7 +120,9 @@ const SUBSCRIPTIONS_EVERY = 60_000;
 
 // Kinds that change a session's summary (agent, folder, open) as the service
 // computes it; on these, fetch the sessions again at once.
-const SUMMARY_KINDS = new Set(['session.registered', 'run.started', 'run.ended', 'session.renamed', 'events.dropped']);
+// A thread's status (session.status_changed) is one of them: the row is read
+// again at once, so the list and the header show it with no poll.
+const SUMMARY_KINDS = new Set(['session.registered', 'run.started', 'run.ended', 'session.renamed', 'events.dropped', STATUS_CHANGED]);
 
 // Kinds that change a row of GET /api/v0/turns: a new turn, its end, its
 // cost and usage, its state, its model calls, model and reply. On these the
@@ -337,6 +341,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // permissions, instructions). One rule: whatever an event names, its
   // reader reads again from the API, so a change made anywhere shows at once.
   const [settingsChanges, setSettingsChanges] = useState<Record<string, number>>({});
+  // The highest settings version a settings.changed named: Settings knows a
+  // read below it is not the newest.
+  const [settingsVersion, setSettingsVersion] = useState<number | undefined>(undefined);
   // The page on screen: the cockpit, /apps, /machines or /settings.
   const [page, goPage] = usePage();
   // The saved agents: the rows of the Agents column, the picker beside Send
@@ -360,48 +367,65 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // source once it does).
   const [showArchived, setShowArchived] = useState(false);
   const [archivedOverride, setArchivedOverride] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  // The latest session.status_changed of each session: it shows at once, and
+  // stands until a row whose status_seq is newer replaces it.
+  const [liveStatuses, setLiveStatuses] = useState<ReadonlyMap<string, LiveThreadStatus>>(() => new Map());
   const sessions = useMemo(
     () =>
       (allSessions ?? []).map((s) => {
-        let row = s;
+        let row = withLiveStatus(s, liveStatuses.get(s.id));
         const ov = archivedOverride.get(s.id);
         if (ov !== undefined && !!row.archived !== ov) row = { ...row, archived: ov || undefined };
         return row;
       }),
-    [allSessions, archivedOverride]
+    [allSessions, archivedOverride, liveStatuses]
   );
-  // The list shows only the sessions the person started. A session an agent
-  // asked for (origin kind asked, ask_agent) is reached from the ask inside
-  // its asking session (ConvoColumn's origin link opens it), not the top-level
-  // list -- a view filter on the recorded origin, nothing dropped: the full
-  // sessions set still backs selection, titles and the convo.
-  // A session is set aside when archived: hidden from the default list and
-  // shown under "Show archived".
+  // The list shows every thread of every agent, the ones another agent asked
+  // for (origin kind asked) too: all of them are the person's. It can be cut
+  // to one agent's threads (listAgent; null shows all). A thread is set aside
+  // only when archived: hidden from the default list and shown under "Show
+  // archived".
+  const [listAgent, setListAgent] = useState<string | null>(null);
+  // An agent removed while the list is cut to it: the list shows every agent
+  // again, so it never stays empty behind a choice that is gone.
+  useEffect(() => {
+    if (listAgent !== null && savedAgents && !savedAgents.some((a) => a.id === listAgent)) setListAgent(null);
+  }, [listAgent, savedAgents]);
+  const ofListAgent = (s: SessionSummary) => listAgent === null || s.first_agent_id === listAgent;
   const personSessions = useMemo(
-    () => sessions.filter((s) => s.origin?.kind !== 'asked' && (showArchived || !s.archived)),
-    [sessions, showArchived]
+    () => sessions.filter((s) => ofListAgent(s) && (showArchived || !s.archived)),
+    [sessions, showArchived, listAgent]
   );
-  // How many of the person's sessions are set aside, so the list offers the
+  // How many of the listed threads are set aside, so the list offers the
   // "Show archived" toggle only when there is something behind it.
-  const archivedCount = useMemo(() => sessions.filter((s) => s.origin?.kind !== 'asked' && s.archived).length, [sessions]);
+  const archivedCount = useMemo(() => sessions.filter((s) => ofListAgent(s) && s.archived).length, [sessions, listAgent]);
   // The work a session asked for (ask_agent, review_turn), from the recorded
   // origin and the turn list: queued until a runner starts it, then running.
-  // An asked session is one-off and stays off the list; its asking
-  // conversation shows one status line for each until its result comes back.
-  const askedOf = (sessionId: string) => askedWork(allSessions ?? [], sessionId, queueView?.ofSession, queueView?.ons, queueView?.turnById);
+  // Its asking conversation shows one status line for each until its result
+  // comes back.
+  const askedOf = (sessionId: string) => askedWork(sessions, sessionId, queueView?.ofSession, queueView?.ons, queueView?.turnById);
+  // A delivered answer's facts for its reply card: the answering thread's
+  // status, and the ask it answers when the turn list has that turn (its
+  // message is reply_to): the thread's title when the ask opened it, else
+  // its turn's number.
+  const replyFacts = (o: TurnOrigin) => {
+    const child = o.session ? sessions.find((s) => s.id === o.session) : undefined;
+    const askTurn = o.session && o.replyTo ? queueView?.ofSession(o.session).find((t) => t.message === o.replyTo) : undefined;
+    const ask = askTurn ? (askTurn.number === 1 && child?.title ? child.title : askTurn.number ? `its turn ${askTurn.number}` : undefined) : undefined;
+    return { status: statusOf(child), unanswered: child?.unanswered, ask };
+  };
   // The sessions with something under way: their own turn queued or running,
   // or work they asked for. Each gets the running dot on its row.
   const active = useMemo(() => {
     const out = new Set<string>();
     for (const s of allSessions ?? []) {
-      if (s.origin?.kind === 'asked') continue;
       const own = queueView?.ofSession(s.id) ?? [];
-      if (s.open || own.some((t) => t.state === 'queued' || t.state === 'running') || askedWork(allSessions ?? [], s.id, queueView?.ofSession, queueView?.ons, queueView?.turnById).length > 0) {
+      if (s.open || own.some((t) => t.state === 'queued' || t.state === 'running') || askedWork(sessions, s.id, queueView?.ofSession, queueView?.ons, queueView?.turnById).length > 0) {
         out.add(s.id);
       }
     }
     return out;
-  }, [allSessions, queueView]);
+  }, [allSessions, sessions, queueView]);
   const taskOfWorkspace = useMemo(() => workspaceTasks(allSessions ?? []), [allSessions]);
   // The shown session's queued turns, from the turn list already read every
   // POLL_MS (queued ones come first): whoever asked for them. The list carries
@@ -732,6 +756,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         if (event.kind === 'settings.changed') {
           const name = typeof event.setting === 'string' ? event.setting : '';
           if (name) setSettingsChanges((cur) => bumpSettings(cur, [name]));
+          const sv = (event as { settings_version?: unknown }).settings_version;
+          if (typeof sv === 'number') setSettingsVersion((cur) => Math.max(cur ?? 0, sv));
           if (name === 'agents') {
             setAgentsDialog((d) => (d?.edit && !d.stale && agentNamed(event.keys, d.edit.id) ? { ...d, stale: true } : d));
           }
@@ -811,6 +837,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           if (c) costBufferRef.current.push(c);
           setAllSessions((list) => list && list.map((row) => addStreamedCost(row, event)));
         }
+        const st = statusFromEvent(event);
+        if (st) setLiveStatuses((m) => new Map(m).set(event.session, st));
         if (SUMMARY_KINDS.has(event.kind) || !knownSessionsRef.current.has(event.session)) {
           knownSessionsRef.current.add(event.session);
           setListKey((k) => k + 1);
@@ -886,9 +914,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     if (allSessions === null) return;
     const saved = savedAgents ?? [];
     const has = (id?: string | null) => !!id && saved.some((a) => a.id === id);
-    // The newest session the person started, to match what the list selects:
-    // a hidden asked child (another agent) must not set the + Session agent.
-    const newest = personSessions[0];
+    // The newest session the person started: an asked child (another
+    // agent's thread) must not set the + Session agent.
+    const newest = personSessions.find((s) => s.origin?.kind !== 'asked') ?? personSessions[0];
     setSelectedAgentId((cur) =>
       has(cur) ? cur : newest ? (has(newest.first_agent_id) ? newest.first_agent_id! : null) : (saved[0]?.id ?? null)
     );
@@ -897,7 +925,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     // Keep a session chosen by hand even when it is an asked one off the list
     // (opened from its ask's origin link); only fall back to a person session.
     if (selectedSessionId !== null && sessions.some((s) => s.id === selectedSessionId)) return;
-    const next = personSessions[0]?.id ?? null;
+    // The default is the newest thread the person started, not an asked one.
+    const next = (personSessions.find((s) => s.origin?.kind !== 'asked') ?? personSessions[0])?.id ?? null;
     if (selectedSessionId === null) setSelectedSessionId(next);
     else chooseSession(next);
   }, [sessions, personSessions]);
@@ -1318,6 +1347,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // screen. While switching, that is still the previous session until the
   // new one's turns load, so never the newly selected row.
   const shownRow = shownId === null ? undefined : allSessions?.find((s) => s.id === shownId);
+  // The same row with the stream's latest status change, for the header.
+  const shownStatusRow = shownId === null ? undefined : sessions.find((s) => s.id === shownId);
   // Each session's "!" commands from before AgentBus 0.5, oldest first, read
   // when the session is shown. 0.5 writes none: a "!" message goes to the
   // agent like any other. So they are asked for only for a session that
@@ -1769,6 +1800,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         disconnectLabel={disconnectLabel}
         keys={keysApi}
         changes={settingsChanges}
+        settingsVersion={settingsVersion}
       />
     );
   }
@@ -1850,6 +1882,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
 
       <SessionsColumn
         sessions={personSessions}
+        listAgent={listAgent}
+        onListAgent={savedAgents && savedAgents.length > 0 ? setListAgent : undefined}
         active={active}
         live={dataSource.subscribe ? liveTurns : undefined}
         // A narrow screen shows the Sessions column alone, and every card is
@@ -1911,7 +1945,6 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           agentName={nameOf(draft.req.agent)}
           agents={savedAgents}
           defaultAgent={draft.req.agent}
-          onAddAgent={canKeepAgents ? () => setAgentsDialog({}) : undefined}
           agentDot={agentDot}
           onRename={async (_id, t) => setDraft((d) => (d ? { ...d, title: t.trim() } : d))}
           onBack={() => columns.back('convo')}
@@ -1947,8 +1980,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           panelOpen={panelOpen}
           agentName={nameOf(sessionView.agent)}
           agents={savedAgents}
-          onAddAgent={canKeepAgents ? () => setAgentsDialog({}) : undefined}
           agentDot={agentDot}
+          status={statusOf(shownStatusRow)}
+          unanswered={shownStatusRow?.unanswered}
+          replyFacts={replyFacts}
           asked={askedOf(sessionView.id)}
           agentCommands={commands?.ofSession(sessionView.id)}
           waitedCommands={commands ? askedOf(sessionView.id).flatMap((w) => commands.ofSession(w.id)) : undefined}

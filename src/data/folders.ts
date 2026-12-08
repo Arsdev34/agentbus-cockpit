@@ -89,6 +89,10 @@ export interface FolderInfo {
   since?: string;
   reported_at?: string;
   reason?: string;
+  // When an agent last worked in it, and whether the folder is gone from its
+  // machine. A missing folder is never offered to start in.
+  used?: string;
+  missing?: boolean;
 }
 
 // The folder to show for a turn or session: the folder's name when the API

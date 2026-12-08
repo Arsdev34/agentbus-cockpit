@@ -6,6 +6,10 @@
 export interface Versioned<T> {
   value: T;
   etag: string;
+  // The settings version the value belongs to (the Settings-Version header),
+  // read with it: higher is newer, across the policy and the instructions.
+  // Absent from an older AgentBus.
+  version?: number;
 }
 
 // GET /api/v0/settings.

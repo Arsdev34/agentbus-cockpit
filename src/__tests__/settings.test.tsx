@@ -55,8 +55,11 @@ const cockpitLink = (c: HTMLElement): HTMLElement | undefined =>
 
 // A settings API in memory that refuses a stale ETag with 412, as the service
 // does. As there, each part has its own ETag, a hash of its content: the
-// policy's and the instructions' never stand in for each other. A PATCH writes
-// only the keys it is sent.
+// policy's and the instructions' never stand in for each other. Every answer
+// carries the settings version (Settings-Version), one counter for all parts:
+// a write answers the version its change made, or the current one when it
+// changes nothing. A PATCH writes only the keys it is sent. `changed()`
+// stands for a change made elsewhere: it moves the version on.
 function fakeApi(info: Partial<SettingsInfo> = {}) {
   const state = {
     info: { version: 3, ...info } as SettingsInfo,
@@ -72,27 +75,37 @@ function fakeApi(info: Partial<SettingsInfo> = {}) {
     policy: () => `"p-${hash(JSON.stringify(state.policy))}"`,
     instructions: () => `"i-${hash(state.instructions)}"`,
   };
-  const stale = (got: string, want: string) => {
-    if (got !== want) throw Object.assign(new Error('changed'), { status: 412 });
+  const changed = () => {
     state.info.version++;
     state.info.changed = '2026-11-12T10:00:00Z';
   };
+  const check = (got: string, want: string) => {
+    if (got !== want) throw Object.assign(new Error('changed'), { status: 412 });
+  };
+  const version = () => state.info.version;
   const api = {
-    getSettings: vi.fn(async () => ({ value: { ...state.info }, etag: `"${state.info.version}"` })),
-    getPolicy: vi.fn(async () => ({ value: structuredClone(state.policy), etag: etags.policy() })),
+    getSettings: vi.fn(async () => ({ value: { ...state.info }, etag: `"${version()}"`, version: version() })),
+    getPolicy: vi.fn(async () => ({ value: structuredClone(state.policy), etag: etags.policy(), version: version() })),
     patchPolicy: vi.fn(async (change: Policy, e: string) => {
-      stale(e, etags.policy());
-      state.policy = nestPolicy({ ...flatPolicy(state.policy), ...flatPolicy(structuredClone(change)) });
-      return { value: structuredClone(state.policy), etag: etags.policy() };
+      check(e, etags.policy());
+      const next = nestPolicy({ ...flatPolicy(state.policy), ...flatPolicy(structuredClone(change)) });
+      if (JSON.stringify(next) !== JSON.stringify(state.policy)) {
+        state.policy = next;
+        changed();
+      }
+      return { value: structuredClone(state.policy), etag: etags.policy(), version: version() };
     }),
-    getInstructions: vi.fn(async () => ({ value: state.instructions, etag: etags.instructions() })),
+    getInstructions: vi.fn(async () => ({ value: state.instructions, etag: etags.instructions(), version: version() })),
     putInstructions: vi.fn(async (t: string, e: string) => {
-      stale(e, etags.instructions());
-      state.instructions = t;
-      return { value: t, etag: etags.instructions() };
+      check(e, etags.instructions());
+      if (t !== state.instructions) {
+        state.instructions = t;
+        changed();
+      }
+      return { value: t, etag: etags.instructions(), version: version() };
     }),
   } satisfies SettingsApi;
-  return { api, state, etags };
+  return { api, state, etags, changed };
 }
 
 afterEach(() => {
@@ -516,22 +529,6 @@ describe('the Settings page', () => {
     expect(api.patchPolicy.mock.calls[0][0]).toEqual({ workspaces: { put_away_after_minutes: 45 } });
   });
 
-  it('refuses a stale write and says so', async () => {
-    const { api, state } = fakeApi();
-    const { container } = await render(<SettingsPage api={api} onBack={() => {}} />);
-    await flush();
-    state.policy = { ...state.policy, isolation: 'copy' }; // changed elsewhere
-    await pick(container, '[data-part="sandbox"]');
-    await setValue(container.querySelector('textarea[name="forbid"]'), 'git push\nrm');
-    await click(button(container, 'Save'));
-    await flush();
-    expect(container.textContent).toContain('Changed elsewhere since this page read it.');
-    expect(state.policy.forbid).toEqual(['git push']);
-    await click(button(container, 'Read again'));
-    await flush();
-    expect((container.querySelector('textarea[name="forbid"]') as HTMLTextAreaElement).value).toBe('git push');
-  });
-
   it('refuses JSON that does not parse, and saves nothing when nothing changed', async () => {
     const { api } = fakeApi();
     const { container } = await render(<SettingsPage api={api} onBack={() => {}} />);
@@ -566,7 +563,6 @@ describe('the Settings page', () => {
     expect(state.policy.forbid).toEqual(['git push', 'rm']);
     await pick(container, '[data-part="context"]');
     expect((container.querySelector('textarea[name="instructions"]') as HTMLTextAreaElement).value).toBe('Draft, not saved.');
-    expect(api.getInstructions).toHaveBeenCalledTimes(1);
     await pick(container, '[data-part="limits"]');
     expect((container.querySelector('input[name="limits.max_cost_usd_per_tree"]') as HTMLInputElement).value).toBe('3');
     expect((state.policy.limits as Record<string, number>).max_cost_usd_per_tree).toBe(0);
@@ -694,7 +690,7 @@ describe('the Settings page', () => {
   });
 
   it('asked to leave while a save lands, it leaves once nothing is unsaved', async () => {
-    const { api, state, etags } = fakeApi();
+    const { api } = fakeApi();
     const { usePage } = await import('../page');
     window.history.replaceState(null, '', '/settings');
     const Pages: React.FC = () => {
@@ -705,12 +701,13 @@ describe('the Settings page', () => {
     await flush();
     await pick(container, '[data-part="sandbox"]');
     await setValue(container.querySelector('textarea[name="forbid"]'), 'git push\nrm');
-    // The read after the write waits until released.
+    // The write waits until released.
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    api.getPolicy.mockImplementationOnce(async () => {
+    const write = api.patchPolicy.getMockImplementation()!;
+    api.patchPolicy.mockImplementationOnce(async (change: Policy, e: string) => {
       await held;
-      return { value: structuredClone(state.policy), etag: etags.policy() };
+      return write(change, e);
     });
     await click(button(container, 'Save'));
     await act(async () => {
@@ -1028,105 +1025,441 @@ describe('Save and Reset on Settings', () => {
   });
 });
 
-describe('a settings change made elsewhere', () => {
-  it('reads the Sandbox tab again when permissions change', async () => {
-    const { api, state } = fakeApi();
+// The page shows one snapshot: the policy and the instructions, read
+// together. A read replaces the whole snapshot, and only while nothing is
+// unsaved. With edits, nothing from the service touches the page.
+describe('one snapshot of the settings', () => {
+  // page renders the page with the stream's state: how many settings.changed
+  // named each setting, and the highest version one named.
+  async function page(api: SettingsApi) {
     const r = await render(<SettingsPage api={api} onBack={() => {}} changes={{}} />);
     await flush();
-    await pick(r.container, '[data-part="sandbox"]');
-    expect((r.container.querySelector('textarea[name="forbid"]') as HTMLTextAreaElement).value).toBe('git push');
-    // Another tab, an agent or the API changes the policy; the stream says so.
-    state.policy.forbid = ['git push', 'rm -rf /'];
-    state.info.version++;
-    await act(async () => {
-      r.root.render(<SettingsPage api={api} onBack={() => {}} changes={{ permissions: 1 }} />);
-    });
+    let n = 0;
+    const changed = async (settingsVersion?: number, name = 'permissions') => {
+      n++;
+      await act(async () => {
+        r.root.render(<SettingsPage api={api} onBack={() => {}} changes={{ [name]: n }} settingsVersion={settingsVersion} />);
+      });
+      await flush();
+    };
+    return { container: r.container, changed };
+  }
+  const field = (c: HTMLElement, name: string) =>
+    c.querySelector(`textarea[name="${name}"], input[name="${name}"]`) as HTMLTextAreaElement | HTMLInputElement;
+  const stale = (c: HTMLElement) => c.querySelector('.pg-stale')?.textContent ?? null;
+
+  it('first load with one part failing shows the error alone, and Read again loads it', async () => {
+    const { api } = fakeApi();
+    api.getInstructions.mockRejectedValueOnce(new Error('agentbus: instructions unreadable'));
+    const { container } = await page(api);
+    await pick(container, '[data-part="sandbox"]');
+    expect(container.textContent).toContain('agentbus: instructions unreadable');
+    // Nothing of the half that answered.
+    expect(field(container, 'forbid')).toBeNull();
+    await click(button(container, 'Read again'));
     await flush();
-    expect((r.container.querySelector('textarea[name="forbid"]') as HTMLTextAreaElement).value).toBe('git push\nrm -rf /');
-    expect(r.container.querySelector('.pg-stale')).toBeNull();
-    // A change the page does not hold reads nothing.
-    const reads = api.getPolicy.mock.calls.length;
-    await act(async () => {
-      r.root.render(<SettingsPage api={api} onBack={() => {}} changes={{ permissions: 1, agents: 1 }} />);
-    });
-    await flush();
-    expect(api.getPolicy.mock.calls.length).toBe(reads);
+    expect(field(container, 'forbid').value).toBe('git push');
+    expect(container.textContent).not.toContain('instructions unreadable');
   });
 
-  it('keeps an unsaved edit and says the stored value changed under it', async () => {
-    const { api, state } = fakeApi();
-    const r = await render(<SettingsPage api={api} onBack={() => {}} changes={{}} />);
+  it('a later read that fails shows one error and keeps the snapshot whole', async () => {
+    const { api } = fakeApi();
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="sandbox"]');
+    api.getPolicy.mockRejectedValueOnce(new Error('agentbus: busy'));
+    await changed(4);
+    expect(container.textContent).toContain('agentbus: busy');
+    expect(field(container, 'forbid').value).toBe('git push');
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent === 'Read again')).toHaveLength(1);
+  });
+
+  it('drops a late read whose version is lower than the snapshot', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="sandbox"]');
+    // A read that answers late, with version 4.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    state.policy.forbid = ['four'];
+    elsewhere();
+    const four = { value: structuredClone(state.policy), etag: '"p-4"', version: 4 };
+    api.getPolicy.mockImplementationOnce(async () => {
+      await held;
+      return four;
+    });
+    await changed(4);
+    // A later read answers first, with version 5.
+    state.policy.forbid = ['five'];
+    elsewhere();
+    await changed(5);
+    expect(field(container, 'forbid').value).toBe('five');
+    await act(async () => release());
     await flush();
-    await pick(r.container, '[data-part="sandbox"]');
-    await setValue(r.container.querySelector('textarea[name="forbid"]'), 'mine');
+    expect(field(container, 'forbid').value).toBe('five');
+  });
+
+  it('with no edits, a newer version reads the whole snapshot; one already held reads nothing', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="context"]');
+    state.instructions = 'From an agent.';
+    elsewhere();
+    await changed(4, 'instructions');
+    expect(field(container, 'instructions').value).toBe('From an agent.');
+    expect(api.getPolicy).toHaveBeenCalledTimes(2);
+    expect(api.getInstructions).toHaveBeenCalledTimes(2);
+    expect(stale(container)).toBeNull();
+    // The same version again (or lower) is no news.
+    await changed(4);
+    await changed(3);
+    expect(api.getPolicy).toHaveBeenCalledTimes(2);
+  });
+
+  it('on an older AgentBus, any change reads the whole snapshot', async () => {
+    const { api, state } = fakeApi();
+    for (const k of ['getSettings', 'getPolicy', 'getInstructions'] as const) {
+      const f = api[k].getMockImplementation()!;
+      api[k].mockImplementation(async () => {
+        const { version: _, ...rest } = await (f as () => Promise<{ value: unknown; etag: string; version?: number }>)();
+        return rest as never;
+      });
+    }
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="sandbox"]');
+    state.policy.forbid = ['newer'];
+    await changed();
+    expect(field(container, 'forbid').value).toBe('newer');
+  });
+
+  it('with edits, nothing from the service touches the page: one line says it changed', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="limits"]');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '3');
     state.policy.forbid = ['theirs'];
-    state.info.version++;
-    await act(async () => {
-      r.root.render(<SettingsPage api={api} onBack={() => {}} changes={{ permissions: 1 }} />);
-    });
-    await flush();
-    expect((r.container.querySelector('textarea[name="forbid"]') as HTMLTextAreaElement).value).toBe('mine');
-    expect(r.container.querySelector('.pg-stale')!.textContent).toContain('Changed elsewhere');
-    // Reset shows what is stored now, and the note goes.
-    await click(button(r.container, 'Reset'));
-    await flush();
-    expect((r.container.querySelector('textarea[name="forbid"]') as HTMLTextAreaElement).value).toBe('theirs');
-    expect(r.container.querySelector('.pg-stale')).toBeNull();
+    state.instructions = 'Theirs.';
+    elsewhere();
+    await changed(4);
+    expect(stale(container)).toContain('Changed elsewhere.');
+    expect(button(container, 'Reload')).toBeDefined();
+    expect(api.getPolicy).toHaveBeenCalledTimes(1);
+    // Editing goes on as it was, on every tab.
+    expect(field(container, 'limits.max_cost_usd_per_tree').value).toBe('3');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '4');
+    expect(field(container, 'limits.max_cost_usd_per_tree').value).toBe('4');
+    await pick(container, '[data-part="sandbox"]');
+    expect(field(container, 'forbid').value).toBe('git push');
+    await pick(container, '[data-part="context"]');
+    expect(field(container, 'instructions').value).toBe('Be brief.');
   });
 
-  it('reads the instructions again when they change', async () => {
+  it('an edit set back to the stored value is no edit, so a newer version reads', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="sandbox"]');
+    await setValue(field(container, 'forbid'), 'mine');
+    await setValue(field(container, 'forbid'), 'git push');
+    expect(container.querySelector('.pr-dirty')).toBeNull();
+    state.policy.forbid = ['theirs'];
+    elsewhere();
+    await changed(4);
+    expect(field(container, 'forbid').value).toBe('theirs');
+    expect(stale(container)).toBeNull();
+  });
+
+  it('Reload with edits asks first; Reload drops them and reads, Cancel keeps them', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="sandbox"]');
+    await setValue(field(container, 'forbid'), 'mine');
+    state.policy.forbid = ['theirs'];
+    elsewhere();
+    await changed(4);
+    await click(button(container, 'Reload'));
+    const ask = document.querySelector('.reload-ask');
+    expect(ask?.textContent).toContain('Sandbox');
+    expect(api.getPolicy).toHaveBeenCalledTimes(1);
+    await click([...document.querySelectorAll('.reload-ask button')].find((b) => b.textContent === 'Cancel'));
+    expect(document.querySelector('.reload-ask')).toBeNull();
+    expect(field(container, 'forbid').value).toBe('mine');
+    await click(button(container, 'Reload'));
+    await click([...document.querySelectorAll('.reload-ask button')].find((b) => b.textContent === 'Reload'));
+    await flush();
+    expect(field(container, 'forbid').value).toBe('theirs');
+    expect(stale(container)).toBeNull();
+    expect(container.querySelector('.pr-dirty')).toBeNull();
+  });
+
+  it('a save refused with 412 shows "Changed elsewhere" and keeps the edit', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container } = await page(api);
+    state.policy = { ...state.policy, isolation: 'copy' };
+    elsewhere();
+    await pick(container, '[data-part="sandbox"]');
+    await setValue(field(container, 'forbid'), 'git push\nrm');
+    await click(button(container, 'Save'));
+    await flush();
+    expect(stale(container)).toContain('Changed elsewhere.');
+    expect(state.policy.forbid).toEqual(['git push']);
+    expect(field(container, 'forbid').value).toBe('git push\nrm');
+    expect(api.getPolicy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a save reads the whole snapshot and clears only its own part; its echo is no news', async () => {
     const { api, state } = fakeApi();
-    const r = await render(<SettingsPage api={api} onBack={() => {}} changes={{}} />);
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="limits"]');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '3');
+    await pick(container, '[data-part="sandbox"]');
+    await setValue(field(container, 'forbid'), 'git push\nrm');
+    await click(button(container, 'Save'));
     await flush();
-    await pick(r.container, '[data-part="context"]');
-    state.instructions = 'Changed by an agent.';
-    await act(async () => {
-      r.root.render(<SettingsPage api={api} onBack={() => {}} changes={{ instructions: 1 }} />);
+    expect(state.policy.forbid).toEqual(['git push', 'rm']);
+    expect(api.getPolicy).toHaveBeenCalledTimes(2);
+    expect(api.getInstructions).toHaveBeenCalledTimes(2);
+    const dirty = [...container.querySelectorAll('[data-part]')].filter((x) => x.querySelector('.pr-dirty')).map((x) => x.getAttribute('data-part'));
+    expect(dirty).toEqual(['limits']);
+    // The stream's settings.changed for this save names its version.
+    await changed(state.info.version);
+    expect(stale(container)).toBeNull();
+  });
+
+  it('locks nothing while a read is in flight; a Save waits only for its own write', async () => {
+    const { api, state, etags } = fakeApi();
+    const { container, changed } = await page(api);
+    // A read that never answers.
+    api.getPolicy.mockImplementationOnce(() => new Promise(() => {}));
+    await changed(); // no version: reads
+    await pick(container, '[data-part="limits"]');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '3');
+    // A Context write that is held.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    api.putInstructions.mockImplementationOnce(async (t: string) => {
+      await held;
+      state.instructions = t;
+      return { value: t, etag: etags.instructions(), version: state.info.version };
     });
+    await pick(container, '[data-part="context"]');
+    await setValue(field(container, 'instructions'), 'Held.');
+    await click(button(container, 'Save'));
+    expect(button(container, 'Saving…')!.disabled).toBe(true);
+    expect((field(container, 'instructions') as HTMLTextAreaElement).disabled).toBe(true);
+    // Limits saves while Context's write runs and the read hangs.
+    await pick(container, '[data-part="limits"]');
+    expect(button(container, 'Save')!.disabled).toBe(false);
+    await click(button(container, 'Save'));
     await flush();
-    expect((r.container.querySelector('textarea[name="instructions"]') as HTMLTextAreaElement).value).toBe('Changed by an agent.');
+    expect((state.policy.limits as Record<string, number>).max_cost_usd_per_tree).toBe(3);
+    await act(async () => release());
+    await flush();
+    expect(state.instructions).toBe('Held.');
+  });
+  it('a read that lands after an edit began touches nothing, and says a newer version exists', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="sandbox"]');
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const read = api.getPolicy.getMockImplementation()!;
+    api.getPolicy.mockImplementationOnce(async () => {
+      await held;
+      return read();
+    });
+    state.policy.forbid = ['theirs'];
+    elsewhere();
+    await changed(4); // clean: reads, and the read hangs
+    await setValue(field(container, 'forbid'), 'mine');
+    await act(async () => release());
+    await flush();
+    expect(field(container, 'forbid').value).toBe('mine');
+    expect(stale(container)).toContain('Changed elsewhere.');
+    // Saved now, the edit goes with the ETag it was typed over: refused.
+    await click(button(container, 'Save'));
+    await flush();
+    expect(state.policy.forbid).toEqual(['theirs']);
+  });
+
+  it("an event with another writer's version is news, even after the page's own save", async () => {
+    const { api, state } = fakeApi();
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="limits"]');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '3');
+    // The post-save read hangs.
+    api.getPolicy.mockImplementationOnce(() => new Promise(() => {}));
+    await pick(container, '[data-part="sandbox"]');
+    await setValue(field(container, 'forbid'), 'git push\nrm');
+    await click(button(container, 'Save'));
+    await flush();
+    const own = state.info.version;
+    await changed(own); // the echo of the save
+    expect(stale(container)).toBeNull();
+    await changed(own + 1); // another writer
+    expect(stale(container)).toContain('Changed elsewhere.');
+  });
+
+  it('tags the snapshot with the lower version, so a change between the two reads still reads again', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    // The policy is read at version 3; a change lands at 4; the instructions
+    // are read at 5.
+    const read = api.getPolicy.getMockImplementation()!;
+    const readIns = api.getInstructions.getMockImplementation()!;
+    let policyRead!: () => void;
+    const policyDone = new Promise<void>((r) => (policyRead = r));
+    api.getPolicy.mockImplementationOnce(async () => {
+      const r = await read();
+      state.policy.forbid = ['at four'];
+      elsewhere();
+      elsewhere();
+      policyRead();
+      return r;
+    });
+    api.getInstructions.mockImplementationOnce(async () => {
+      await policyDone;
+      return readIns();
+    });
+    const { container, changed } = await page(api);
+    await pick(container, '[data-part="sandbox"]');
+    expect(field(container, 'forbid').value).toBe('git push');
+    await changed(4);
+    expect(field(container, 'forbid').value).toBe('at four');
+  });
+
+  it('Advanced refuses to write a key that moved since it was typed', async () => {
+    const { api, state } = fakeApi();
+    const { container } = await page(api);
+    await pick(container, '[data-part="advanced"]');
+    await setValue(field(container, 'policy'), JSON.stringify({ ...policy(), limits: { max_cost_usd_per_tree: 3 } }));
+    await pick(container, '[data-part="limits"]');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '2');
+    await click(button(container, 'Save'));
+    await flush();
+    expect((state.policy.limits as Record<string, number>).max_cost_usd_per_tree).toBe(2);
+    await pick(container, '[data-part="advanced"]');
+    await click(button(container, 'Save'));
+    await flush();
+    expect(stale(container)).toContain('Changed elsewhere.');
+    expect((state.policy.limits as Record<string, number>).max_cost_usd_per_tree).toBe(2);
+  });
+
+  it('Advanced with only its layout changed saves nothing and holds no edit', async () => {
+    const { api } = fakeApi();
+    const { container } = await page(api);
+    await pick(container, '[data-part="advanced"]');
+    await setValue(field(container, 'policy'), JSON.stringify(policy()));
+    expect(container.querySelector('[data-part="advanced"] .pr-dirty')).not.toBeNull();
+    await click(button(container, 'Save'));
+    await flush();
+    expect(api.patchPolicy).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-part="advanced"] .pr-dirty')).toBeNull();
+  });
+  it("a group control's edit started on an older snapshot is refused, never saved over a change", async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container } = await page(api);
+    await pick(container, '[data-part="limits"]');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '3');
+    // Another writer sets the limit just after a Sandbox save; the read
+    // after that save brings it in, under the Limits edit.
+    const write = api.patchPolicy.getMockImplementation()!;
+    api.patchPolicy.mockImplementationOnce(async (change: Policy, e: string) => {
+      const r = await write(change, e);
+      state.policy.limits = { max_cost_usd_per_tree: 5 };
+      elsewhere();
+      return r;
+    });
+    await pick(container, '[data-part="sandbox"]');
+    await setValue(field(container, 'forbid'), 'git push\nrm');
+    await click(button(container, 'Save'));
+    await flush();
+    await pick(container, '[data-part="limits"]');
+    expect(field(container, 'limits.max_cost_usd_per_tree').value).toBe('3');
+    expect(stale(container)).toBeNull();
+    await click(button(container, 'Save'));
+    await flush();
+    expect(api.patchPolicy).toHaveBeenCalledTimes(1);
+    expect(stale(container)).toContain('Changed elsewhere.');
+    expect((state.policy.limits as Record<string, number>).max_cost_usd_per_tree).toBe(5);
+  });
+
+  it('an instructions edit started on an older snapshot is refused with 412', async () => {
+    const { api, state, changed: elsewhere } = fakeApi();
+    const { container } = await page(api);
+    await pick(container, '[data-part="context"]');
+    await setValue(field(container, 'instructions'), 'Mine.');
+    state.instructions = 'Theirs.';
+    elsewhere();
+    await pick(container, '[data-part="sandbox"]');
+    await setValue(field(container, 'forbid'), 'git push\nrm');
+    await click(button(container, 'Save'));
+    await flush();
+    await pick(container, '[data-part="context"]');
+    await click(button(container, 'Save'));
+    await flush();
+    expect(api.putInstructions).toHaveBeenCalledTimes(1);
+    expect(stale(container)).toContain('Changed elsewhere.');
+    expect(state.instructions).toBe('Theirs.');
+  });
+
+  it('shows the saved value until the snapshot reads it back, so it can be set back', async () => {
+    const { api, state } = fakeApi();
+    const { container } = await page(api);
+    await pick(container, '[data-part="limits"]');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '3');
+    // The read after the save answers late.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const read = api.getPolicy.getMockImplementation()!;
+    api.getPolicy.mockImplementationOnce(async () => {
+      await held;
+      return read();
+    });
+    await click(button(container, 'Save'));
+    await flush();
+    expect(field(container, 'limits.max_cost_usd_per_tree').value).toBe('3');
+    expect(container.querySelector('.pr-dirty')).toBeNull();
+    // Set back to 0: an edit, and it saves.
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '0');
+    expect(container.querySelector('[data-part="limits"] .pr-dirty')).not.toBeNull();
+    await act(async () => release());
+    await flush();
+    await click(button(container, 'Save'));
+    await flush();
+    expect(api.patchPolicy).toHaveBeenLastCalledWith({ limits: { max_cost_usd_per_tree: 0 } }, expect.any(String));
+    expect((state.policy.limits as Record<string, number>).max_cost_usd_per_tree).toBe(0);
+    expect(field(container, 'limits.max_cost_usd_per_tree').value).toBe('0');
+    expect(stale(container)).toBeNull();
+  });
+
+  it('a read that answers clears the read error, even while edits hold the snapshot', async () => {
+    const { api } = fakeApi();
+    const { container } = await page(api);
+    await pick(container, '[data-part="limits"]');
+    await setValue(field(container, 'limits.max_cost_usd_per_tree'), '3');
+    await pick(container, '[data-part="sandbox"]');
+    await setValue(field(container, 'forbid'), 'git push\nrm');
+    api.getPolicy.mockRejectedValueOnce(new Error('agentbus: busy'));
+    await click(button(container, 'Save'));
+    await flush();
+    expect(container.textContent).toContain('agentbus: busy');
+    await click(button(container, 'Read again'));
+    await flush();
+    expect(container.textContent).not.toContain('agentbus: busy');
+    await pick(container, '[data-part="limits"]');
+    expect(field(container, 'limits.max_cost_usd_per_tree').value).toBe('3');
   });
 });
 
-describe('a settings change made elsewhere, in the corners', () => {
-  it('follows new instructions while only the budget holds a draft, and never writes the old ones back', async () => {
-    const { api, state } = fakeApi();
-    const r = await render(<SettingsPage api={api} onBack={() => {}} changes={{}} />);
-    await flush();
-    await pick(r.container, '[data-part="context"]');
-    await setValue(r.container.querySelector('input[name="context.history_budget"]'), '50');
-    state.instructions = 'New from an agent.';
-    state.info.version++;
-    await act(async () => {
-      r.root.render(<SettingsPage api={api} onBack={() => {}} changes={{ instructions: 1 }} />);
-    });
-    await flush();
-    expect((r.container.querySelector('textarea[name="instructions"]') as HTMLTextAreaElement).value).toBe('New from an agent.');
-    await click(button(r.container, 'Save'));
-    await flush();
-    expect(api.putInstructions).not.toHaveBeenCalled();
-    expect(state.instructions).toBe('New from an agent.');
-  });
-
-  it('waits for the first read when a change arrives before it, then reads', async () => {
-    const { api, state } = fakeApi();
-    let release!: () => void;
-    const gate = new Promise<void>((res) => (release = res));
-    const first = api.getInstructions.getMockImplementation()!;
-    api.getInstructions.mockImplementationOnce(async () => {
-      await gate;
-      return first();
-    });
-    const r = await render(<SettingsPage api={api} onBack={() => {}} changes={{}} />);
-    state.policy.forbid = ['later'];
-    state.info.version++;
-    await act(async () => {
-      r.root.render(<SettingsPage api={api} onBack={() => {}} changes={{ permissions: 1 }} />);
-    });
-    await flush();
-    await act(async () => release());
-    await flush();
-    await pick(r.container, '[data-part="sandbox"]');
-    expect((r.container.querySelector('textarea[name="forbid"]') as HTMLTextAreaElement).value).toBe('later');
+describe('the Settings-Version header', () => {
+  it('reads it on a settings answer, and leaves it out when an older AgentBus sends none', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(policy()), { status: 200, headers: { ETag: '"p-1"', 'Settings-Version': '42' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const live = new LiveDataSource({ baseUrl: 'http://x', token: 't' });
+    expect((await live.getPolicy()).version).toBe(42);
+    fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify({ text: 'hi' }), { status: 200, headers: { ETag: '"i-1"' } }));
+    const ins = await live.getInstructions();
+    expect(ins).toEqual({ value: 'hi', etag: '"i-1"' });
+    vi.unstubAllGlobals();
   });
 });

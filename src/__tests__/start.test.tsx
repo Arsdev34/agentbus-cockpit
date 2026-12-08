@@ -971,7 +971,9 @@ describe('New session: name, no first message, folders', () => {
     expect(r.container.querySelector('#sessions .sess.on')).toBeNull();
     const input = r.container.querySelector('#c-reply textarea') as HTMLTextAreaElement;
     expect(input.disabled).toBe(false);
-    expect((r.container.querySelector('#c-reply .next-agent') as HTMLButtonElement).value).toBe('claude');
+    // No picker beside Send: the header names the agent the session starts on.
+    expect(r.container.querySelector('#c-reply .next-agent')).toBeNull();
+    expect((r.container.querySelector('#c-head .c-agent') as HTMLElement).dataset.agent).toBe('claude');
 
     await setValue(input, 'read the README');
     await submitForm(r.container.querySelector('#c-reply form'));
@@ -1493,7 +1495,7 @@ describe('The prompt box', () => {
     r.unmount();
   });
 
-  it('every message names the agent picked for it', async () => {
+  it('a message in a session with turns names no agent: it runs on the session’s one agent', async () => {
     const running = oneTurn('s1', 'first')
       .slice(0, 2)
       .map((e) => (e.kind === 'turn.started' ? { ...e, agent: 'claude', agent_id: 'claude' } : e));
@@ -1504,18 +1506,13 @@ describe('The prompt box', () => {
       messages: (id) => json({ session: id, turn: 't_q', state: 'queued', ahead: 1 }, 202),
     });
     const r = await mount(svc);
-    const pick = () => r.container.querySelector('#c-reply .next-agent') as HTMLButtonElement;
-    const choose = async (v: string) => {
-      if (pick().value === v) return;
-      await click(pick());
-      await click(document.querySelector(`[role="listbox"] [data-value="${v}"]`));
-    };
-    for (const [agent, text] of [['claude', 'one'], ['codex', 'two'], ['codex', 'three'], ['claude', 'four']]) {
-      await choose(agent);
+    expect(r.container.querySelector('#c-reply .next-agent')).toBeNull();
+    for (const text of ['one', 'two']) {
       await setValue(box(r), text);
       await submitForm(r.container.querySelector('#c-reply form'));
       await settle();
-      expect((sentBody(svc) as { agent?: string }).agent).toBe(agent);
+      expect(sentBody(svc)).toMatchObject({ prompt: text });
+      expect((sentBody(svc) as { agent?: string }).agent).toBeUndefined();
     }
     r.unmount();
   });
@@ -1670,36 +1667,6 @@ describe('The prompt box', () => {
     await click(r.container.querySelector('#sessions [data-session="s2"]'));
     await settle();
     expect(box(r).value).toBe('');
-    r.unmount();
-  });
-
-  it('after a switch whose answer was lost, the next message still names its agent', async () => {
-    const running = oneTurn('s1', 'first')
-      .slice(0, 2)
-      .map((e) => (e.kind === 'turn.started' ? { ...e, agent: 'claude', agent_id: 'claude' } : e));
-    let n = 0;
-    const svc = fakeService({
-      sessions: [row('s1', { resumable: false, open: true })],
-      events: { s1: running },
-      agents: AGENTS,
-      messages: (id) => (++n === 1 ? json({ error: 'gateway timeout' }, 504) : json({ session: id, turn: 't_q', state: 'queued', ahead: 2 }, 202)),
-    });
-    const r = await mount(svc);
-    const pick = () => r.container.querySelector('#c-reply .next-agent') as HTMLButtonElement;
-    const choose = async (v: string) => {
-      await chooseOpt(r.container, 'next_agent', v);
-      expect(pick().value).toBe(v);
-    };
-    await choose('codex');
-    await setValue(box(r), 'on codex');
-    await submitForm(r.container.querySelector('#c-reply form'));
-    await settle();
-    expect(r.container.querySelector('.tb.pending.failed')).not.toBeNull();
-    await choose('claude');
-    await setValue(box(r), 'on claude');
-    await submitForm(r.container.querySelector('#c-reply form'));
-    await settle();
-    expect((sentBody(svc) as { agent?: string }).agent).toBe('claude');
     r.unmount();
   });
 

@@ -6,7 +6,7 @@ import { harnessName, PRODUCT } from "../words";
 import { AccessOption, AgentFields, Harness, ModelList, RunnerInfo, SavedAgent } from "../types";
 import { CardHead } from "./ConnectStep";
 import { APIKey, KeysApi, OpenRouterKey, vendorKeys } from "./OpenRouterKey";
-import { ownSignIn } from "./SignInDot";
+import { ineligibleWords, ownSignIn, usesOwnLogin } from "./SignInDot";
 
 // The "+ Agent" form, and the same form to edit a saved agent: Harness,
 // then Access (only what that harness offers), then Model (what that harness
@@ -70,8 +70,12 @@ interface FormState {
   named: boolean;
 }
 
+// holdsModel is whether an agent can be made on a harness: some access
+// reaches a model. One whose every access is kind none (the shell, which
+// runs a command line) is no agent, and the form does not offer it.
+const holdsModel = (h: Harness) => !(h.access?.length && h.access.every((x) => x.kind === "none"));
 const usable = (h: Harness) =>
-  !h.disabled && (h.access ?? []).some((x) => !x.disabled);
+  holdsModel(h) && !h.disabled && (h.access ?? []).some((x) => !x.disabled);
 const accessesOf = (h?: Harness): AccessOption[] => h?.access ?? [];
 const firstAccess = (h?: Harness) => accessesOf(h).find((x) => !x.disabled);
 
@@ -320,7 +324,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                   dataKey="harness"
                   value={form.harness}
                   options={hs
-                    .filter((h) => !h.disabled || h.name === form.harness)
+                    .filter((h) => holdsModel(h) && (!h.disabled || h.name === form.harness))
                     .map((h) => ({
                       value: h.name,
                       label: harnessName(h.name, h.label),
@@ -359,7 +363,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                       : `Uses ${hName}'s own sign-in on the machine that runs the turn.`}
                 </span>
               </div>
-              {form.access === "subscription" && form.harness && (
+              {usesOwnLogin(access) && form.harness && (
                 <OwnSignInCard
                   harness={form.harness}
                   name={hName}
@@ -411,7 +415,10 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                       : modelsError
                         ? modelsError
                         : listed && listed.models.length === 0 && listed.source !== "fixed"
-                          ? `No list of ${hName}'s models yet. Type a model id above.`
+                          ? access.kind === "openrouter" || (access.kind !== "api" && access.key_name)
+                            ? `No list of ${hName}'s models yet. Type a model id above.`
+                            : // The note below says an empty model is the tool's default.
+                              `No list of ${hName}'s models yet.`
                           : listed?.error
                           ? listed.error
                           : listed
@@ -479,14 +486,29 @@ const OwnSignInCard: React.FC<{
   const own = ownSignIn(harness, machines);
   if (!own) return null;
   const ok = own.yes.length > 0;
-  const state = ok ? "signed in" : own.no.length > 0 ? "not signed in" : "no report";
+  // Signed in, with an account the vendor says cannot use the tool (agy):
+  // its own words, on the machines that report it.
+  const ineligible = !ok && own.no.length === 0 && own.ineligible.length > 0;
+  // A machine that has not reported the tool yet: checking. Else no machine
+  // reports the tool's sign-in: it has no status command the runner reads,
+  // so the cockpit can't check it.
+  const checking = !ok && own.no.length === 0 && !ineligible && own.checking.length > 0;
+  const state = ok ? "signed in" : own.no.length > 0 ? "not signed in" : checking ? "checking" : "can't check";
   const on = ok ? own.yes : own.no;
+  // Advice only once a machine has said the tool is not signed in, or not
+  // eligible: before that nothing is known to be wrong.
+  const advise = own.no.length > 0 || ineligible;
   return (
-    <div className="connect-step own-signin" data-harness={harness} data-phase={ok ? "signed-in" : "not-signed-in"}>
-      <CardHead name={name} ok={ok} state={state} detail={on.length > 0 ? `on ${on.join(", ")}` : undefined} />
-      {!ok && (
+    <div className="connect-step own-signin" data-harness={harness} data-phase={ok ? "signed-in" : checking ? "checking" : "not-signed-in"}>
+      <CardHead
+        name={name}
+        ok={ok}
+        state={ineligible ? ineligibleWords(harness) : state}
+        detail={(ineligible ? own.ineligible : on).length > 0 ? `on ${(ineligible ? own.ineligible : on).join(", ")}` : undefined}
+      />
+      {!ok && advise && (
         <span className="nd-note">
-          Sign in to {name} on the machine that runs the turn{keysOffered ? ", or pick a key under Access" : ""}.
+          Sign in to {name}{ineligible ? " with an eligible account" : ""} on the machine that runs the turn{keysOffered ? ", or pick a key under Access" : ""}.
         </span>
       )}
     </div>

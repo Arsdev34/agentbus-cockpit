@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Button, FoldButton, NewButton } from './Controls';
+import { Button, FoldButton, NewButton, Select } from './Controls';
+import { statusLabel, statusOf, statusTone } from '../data/threadStatus';
 import { SESSION, Sessions, SESSIONS } from '../words';
 import { liveStatus, LiveTurns } from '../data/liveStatus';
 import { sessionAgents } from '../data/turns';
@@ -41,7 +42,15 @@ interface SessionsColumnProps {
   showArchived?: boolean;
   archivedCount?: number;
   onToggleArchived?: () => void;
+  // The list cut to one agent's threads: listAgent is the saved agent shown,
+  // null for every agent. onListAgent, given when agents are saved, offers
+  // the choice at the head of the list.
+  listAgent?: string | null;
+  onListAgent?: (agent: string | null) => void;
 }
+
+// The value of "every agent" in the list's agent choice.
+const ALL_AGENTS = '';
 
 export const SessionsColumn: React.FC<SessionsColumnProps> = ({
   noAgentYet,
@@ -58,6 +67,8 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
   showArchived,
   archivedCount = 0,
   onToggleArchived,
+  listAgent = null,
+  onListAgent,
 }) => {
   // The session whose name is being edited, if any.
   const [editing, setEditing] = useState<string | null>(null);
@@ -98,6 +109,18 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
         )}
       </header>
       <div className="colbody">
+        {onListAgent && (
+          <Select
+            name="list_agent"
+            className="list-agent"
+            variant="quiet"
+            label="Agent"
+            title={`Show one agent's ${SESSIONS}`}
+            value={listAgent ?? ALL_AGENTS}
+            options={[{ value: ALL_AGENTS, label: 'All agents' }, ...(agents ?? []).map((a) => ({ value: a.id, label: a.name }))]}
+            onChange={(v) => onListAgent(v === ALL_AGENTS ? null : v)}
+          />
+        )}
         {/* The line names the New button only when it is there. With no agent
             saved it is not: the first step is an agent. */}
         {empty && (
@@ -108,6 +131,10 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
                 ? `No ${SESSIONS} yet. Add an agent first.`
                 : `No ${SESSIONS} yet.`}
           </p>
+        )}
+        {/* One agent picked and none of its sessions shown: say so. */}
+        {!empty && listAgent !== null && sessions.length === 0 && (
+          <p className="empty no-agent-sessions">No {SESSIONS} of {agents?.find((a) => a.id === listAgent)?.name ?? 'this agent'}.</p>
         )}
         {sessions.map((s) => {
           const isSelected = selectedSessionId === s.id;
@@ -128,7 +155,22 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
           );
           // The agents that took part, from the session's first and latest turns.
           const who = sessionAgents(s, agents);
-          const ran = who.length > 0 ? <span className="s-ag">{who.join(', ')}</span> : null;
+          // The thread's status, when the service sends one, follows the agent.
+          const st = statusOf(s);
+          const ran =
+            who.length > 0 || st ? (
+              <span className="s-ag">
+                {who.join(', ')}
+                {st && (
+                  <>
+                    {who.length > 0 && <span className="sep"> · </span>}
+                    <span className={`thread-status ${statusTone(st)}`} data-status={st}>
+                      {statusLabel(st, s.unanswered)}
+                    </span>
+                  </>
+                )}
+              </span>
+            ) : null;
           const isEditing = editing === s.id && !!onRename;
           // While its turn runs, the cost moves to the title line (as in the sketch).
           // The selected card's name starts a rename when clicked.

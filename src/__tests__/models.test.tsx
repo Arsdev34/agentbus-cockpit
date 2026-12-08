@@ -80,14 +80,16 @@ describe('The agent form and the list of models', () => {
     expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription' });
   });
 
-  it("asks for a typed model id when the list has none, and takes it", async () => {
+  it("says an empty model is the tool's default when the list has none, and takes a typed id", async () => {
     const loadModels = vi.fn(async (): Promise<ModelList> => ({ harness: 'codex', access: 'subscription', models: [], source: 'runner', error: "no runner has reported Codex's models yet" }));
     const createAgent = vi.fn(async () => ({}) as never);
     const { container } = await render(
       <AgentsDialog loadHarnesses={async () => [harnesses[1]]} createAgent={createAgent} updateAgent={vi.fn()} onClose={() => undefined} loadModels={loadModels} />,
     );
     await flush();
-    expect(container.querySelector('.ad-models')?.textContent).toContain("No list of Codex's models yet. Type a model id above.");
+    expect(container.querySelector('.ad-models')?.textContent).toContain("No list of Codex's models yet.");
+    expect(container.textContent).toContain("Empty uses Codex's default.");
+    expect(container.querySelector('.ad-models')?.textContent).not.toContain('Type a model id');
     const input = container.querySelector('input[name="model"]') as HTMLInputElement;
     await act(async () => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;

@@ -6,9 +6,10 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { AgentsDialog } from '../components/AgentsDialog';
 import { signInOf } from '../components/SignInDot';
-import { CockpitEvent, DataSource, RunnerInfo, SavedAgent, SubscriptionList } from '../types';
-import { choose, click, ev, flush, liveReplay, render, unmountAll, until } from './helpers';
+import { CockpitEvent, DataSource, Harness, RunnerInfo, SavedAgent, SubscriptionList } from '../types';
+import { click, ev, flush, liveReplay, render, unmountAll, until } from './helpers';
 
 const SAVED: SavedAgent[] = [
   { id: 'claude', name: 'Claude Code', harness: 'claude', access: 'subscription' },
@@ -71,7 +72,8 @@ function source(subs: SubscriptionList = SUBS, agents: () => SavedAgent[] = () =
 
 
 const rowDot = (c: HTMLElement, id: string) => c.querySelector(`#agents [data-agent="${id}"] .signin-dot`) as HTMLElement | null;
-const sendDot = (c: HTMLElement) => c.querySelector('#c-reply .next-agent-at .signin-dot') as HTMLElement | null;
+// The session's agent's dot, beside its name in the conversation's header.
+const sendDot = (c: HTMLElement) => c.querySelector('#c-head .c-agent .signin-dot') as HTMLElement | null;
 
 afterEach(() => {
   unmountAll();
@@ -206,20 +208,37 @@ describe('the sign-in dot in the cockpit', () => {
     expect(r.container.querySelector('[data-part="sandbox"]')!.getAttribute('aria-current')).toBe('true');
   });
 
-  it('shows the picked agent’s dot beside the picker near Send, and follows the pick', async () => {
+  it('shows the session’s agent’s dot beside its name in the header', async () => {
     const { src } = source();
     // A plan agent's dot opens Machines, where each machine's login is.
     const r = await render(<App dataSource={src} />);
     await until(() => sendDot(r.container) !== null, 'the send-box dot');
     expect(sendDot(r.container)!.getAttribute('data-signin')).toBe('no');
     expect(sendDot(r.container)!.getAttribute('title')).toBe('Codex is not signed in on mac');
-    await choose(r.container, 'next_agent', 'claude');
-    expect(sendDot(r.container)!.getAttribute('data-signin')).toBe('ok');
-    expect(sendDot(r.container)!.getAttribute('title')).toBe('Claude Code is signed in on mac');
-    await choose(r.container, 'next_agent', 'codex');
-    expect(sendDot(r.container)!.getAttribute('data-signin')).toBe('no');
+    expect(r.container.querySelector('#c-reply .signin-dot')).toBeNull();
     await click(sendDot(r.container));
     await flush();
     expect(window.location.pathname).toBe('/machines');
+  });
+});
+
+describe('the sign-in card of a plan agent', () => {
+  // agy runs there, but nothing reads its sign-in yet: the runner has no
+  // status command for it.
+  const AGY: RunnerInfo[] = [
+    { id: 'r1', name: 'mac', role: 'runner', online: true, last_seen: '2026-12-06T10:00:00Z', labels: [], harnesses: [{ name: 'agy', found: true }] },
+  ];
+  const harnesses = [
+    { name: 'agy', label: 'Antigravity', found: true, runners: [], access: [{ kind: 'subscription', label: 'Google plan', models: [], any_model: true }] },
+  ] as unknown as Harness[];
+
+  it("says can't check when no machine reports the tool's sign-in", async () => {
+    const { container } = await render(
+      <AgentsDialog loadHarnesses={async () => harnesses} createAgent={vi.fn()} updateAgent={vi.fn()} onClose={() => undefined} machines={AGY} />,
+    );
+    await flush();
+    const card = container.querySelector('.own-signin[data-harness="agy"]');
+    expect(card?.querySelector('.cs-status')?.textContent).toBe("can't check");
+    expect(card?.textContent).not.toContain('no report');
   });
 });
