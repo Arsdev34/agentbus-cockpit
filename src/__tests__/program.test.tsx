@@ -59,23 +59,23 @@ describe('a running shell turn is not "starting shell"', () => {
   });
 });
 
-describe('the Waiting on list names a command by its program', () => {
+describe('a command in Waiting on is a row like any other (0.6.15)', () => {
   const session = { id: 'p', title: 'p', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
-  it('shows "coderabbit · reviewing", the whole line on hover, never "starting shell"', async () => {
+  it('reads command · its line · shell · working · time, the whole line on hover, never "starting shell"', async () => {
     const line = 'coderabbit review --agent --uncommitted --include-untracked';
     const asked: AskedWork[] = [{ id: 'sh1', turn: 't_sh', harness: 'shell', title: line, state: 'working', sinceMs: Date.now() - 5000 } as AskedWork];
     const r = await render(<ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} agents={[]} onSend={async () => undefined} pending={[]} onPending={() => {}} asked={asked} keyed />);
     const row = r.container.querySelector('.wait-row[data-type="command"]')!;
-    expect(row.querySelector('.wait-cmd')!.textContent!.trim()).toBe('coderabbit');
-    expect(row.querySelector('.wait-cmd')!.getAttribute('title')).toBe(line);
-    expect(row.querySelector('.asked-line')!.textContent).toBe('reviewing · 5s');
+    expect(row.querySelector('.wait-type')!.textContent).toBe('command');
+    expect(row.querySelector('.row-title')!.getAttribute('title')).toBe(line);
+    expect(row.querySelector('.live-text')!.textContent).toBe(`${row.querySelector('.row-title')!.textContent} · shell · working · 5s`);
     expect(row.querySelector('svg')).toBeNull();
     expect(row.textContent!.toLowerCase()).not.toContain('starting shell');
     r.unmount();
   });
 });
 
-describe('a command row reads like an agent row: the program where the agent would be, no "command" heading', () => {
+describe('a command row has one shape, from an asked shell turn or a run_command row', () => {
   const session = { id: 'p', title: 'p', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
   const line = 'coderabbit review --agent --uncommitted';
   it('in Waiting on, for a shell turn and for a run_command row', async () => {
@@ -84,10 +84,10 @@ describe('a command row reads like an agent row: the program where the agent wou
     for (const props of [{ asked }, { agentCommands: [cmd] }]) {
       const r = await render(<ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} agents={[]} onSend={async () => undefined} pending={[]} onPending={() => {}} keyed {...props} />);
       const row = r.container.querySelector('.waiting-on .wait-row')!;
-      expect(row.querySelector('.asked-agent')!.textContent!.trim()).toBe('coderabbit');
-      expect(row.querySelector('.asked-line')!.textContent).toMatch(/^reviewing/);
-      expect(row.querySelector('.asked-agent')!.getAttribute('title')).toBe(line);
-      expect(r.container.querySelector('.waiting-on')!.textContent!.toLowerCase()).not.toContain('command');
+      expect(row.querySelector('.wait-type')!.textContent).toBe('command');
+      expect(row.querySelector('.row-title')!.textContent).toBe(line);
+      expect(row.querySelector('.row-who')!.textContent).toBe('shell');
+      expect(row.querySelector('.row-state')!.textContent).toBe('working');
       r.unmount();
     }
   });

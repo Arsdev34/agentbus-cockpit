@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import rawSessionsJsonl from '../testdata/sessions-v0.jsonl?raw';
 import { AgentsColumn } from './components/AgentsColumn';
-import { agentNameOf, ConvoColumn, currentAgent, Pending, PendingUpdate, QueuedRow } from './components/ConvoColumn';
+import { agentNameOf, ConvoColumn, Pending, PendingUpdate, QueuedRow } from './components/ConvoColumn';
 import { ApprovalsPanel } from './components/ApprovalsPanel';
 import { AgentsDialog } from './components/AgentsDialog';
 import { SettingsPage } from './components/SettingsPage';
@@ -31,6 +31,7 @@ import { addLiveEvent, LiveTurns, mergeLive, noteEventTime } from './data/liveSt
 import { workspaceTasks } from './data/workspaceTasks';
 import { keepRows, turnTotal } from './data/turnRows';
 import { askedWork } from './data/askedWork';
+import { listed } from './data/askedRows';
 import { turnAtWork } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
@@ -38,6 +39,8 @@ import { QueueSource } from './data/jobs';
 import { useQueue } from './data/useJobs';
 import { useCommands } from './data/commands';
 import { addRun } from './data/shell';
+import { sessionAgent } from './data/sessionAgent';
+import { startsWithoutWorkspace } from './data/sessionStart';
 import { addStreamedCost, addTurnEvents, createEmptyUsage, turnDetail } from './data/turns';
 import {
   ApplyPreview,
@@ -94,10 +97,32 @@ interface Draft {
   req: SessionSetup;
   title?: string;
   session?: string;
-  workspace: string;
+  // The workspace made when the dialog started, on an older service only
+  // (data/sessionStart.ts). Absent: the service picks it from the agent's mode
+  // when the first message is sent.
+  workspace?: string;
 }
 // The pending list of a draft, before it has a session.
 const draftKey = (id: number) => `draft-${id}`;
+
+// One yes-or-no the service's OpenAPI description answers (steer, the
+// session's agent, the agent's mode), read once per data source. A read that
+// fails, or a source that cannot ask, says no.
+function useServiceSays(source: DataSource, ask: 'steers' | 'takesSessionAgent' | 'takesAgentMode' | 'opensOwnWorkspace'): boolean {
+  const [yes, setYes] = useState(false);
+  useEffect(() => {
+    if (!source[ask]) return;
+    let live = true;
+    source[ask]!().then(
+      (v) => live && setYes(v),
+      () => {}
+    );
+    return () => {
+      live = false;
+    };
+  }, [source, ask]);
+  return yes;
+}
 
 // The longest wait before the sessions are fetched again after an event.
 export const LIST_REFRESH_MS = 500;
@@ -337,6 +362,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // The agents form: closed (null), or open for a new agent or on one to
   // edit. stale: the agent on edit was changed elsewhere since it opened.
   const [agentsDialog, setAgentsDialog] = useState<{ edit?: SavedAgent; stale?: boolean } | null>(null);
+  // Opens a saved agent's dialog from a send its mode refused.
+  const openAgent = (a: SavedAgent) => setAgentsDialog({ edit: a });
   // How many settings.changed events named each setting (agents,
   // permissions, instructions). One rule: whatever an event names, its
   // reader reads again from the API, so a change made anywhere shows at once.
@@ -377,10 +404,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       }),
     [allSessions, archivedOverride]
   );
-  // The list shows only the sessions the person started. A session another
-  // session asked for (origin kind asked: ask_agent, review_turn, and a
-  // command from run_command) is reached from its asker, whose ask links to
-  // it; it is never in the top-level list. This is a view filter on the
+  // The list shows the sessions the person started and the sessions another
+  // session asked an agent for, each with an "asked by" link (data/askedRows.ts).
+  // A command another session ran (run_command) is reached from its asker,
+  // whose ask links to it; it is never in the top-level list. This is a view filter on the
   // recorded origin: the full sessions set still backs selection, titles and
   // the convo. The list can be cut to one agent's sessions (listAgent; null
   // shows all). An archived session is hidden unless "Show archived" is on.
@@ -390,11 +417,14 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   useEffect(() => {
     if (listAgent !== null && savedAgents && !savedAgents.some((a) => a.id === listAgent)) setListAgent(null);
   }, [listAgent, savedAgents]);
-  const ofListAgent = (s: SessionSummary) => s.origin?.kind !== 'asked' && (listAgent === null || s.first_agent_id === listAgent);
+  const ofListAgent = (s: SessionSummary) => listed(s) && (listAgent === null || s.first_agent_id === listAgent);
   const personSessions = useMemo(
     () => sessions.filter((s) => ofListAgent(s) && (showArchived || !s.archived)),
     [sessions, showArchived, listAgent]
   );
+  // The session the cockpit opens first: the newest one the person started,
+  // not one another session asked for, else the newest listed.
+  const openFirst = personSessions.find((s) => s.origin?.kind !== 'asked') ?? personSessions[0];
   // How many of the listed sessions are set aside, so the list offers the
   // "Show archived" toggle only when there is something behind it.
   const archivedCount = useMemo(() => sessions.filter((s) => ofListAgent(s) && s.archived).length, [sessions, listAgent]);
@@ -424,6 +454,18 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     }
     return out;
   }, [allSessions, sessions, queueView]);
+  // How many sessions each listed session waits on while no turn of its own
+  // is queued or at work: its status row reads "waiting on N".
+  const waitingOn = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const s of personSessions) {
+      const own = queueView?.ofSession(s.id) ?? [];
+      if (s.open || own.some((t) => t.state === 'submitted' || turnAtWork(t.state))) continue;
+      const n = new Set(askedWork(sessions, s.id, queueView?.ofSession, queueView?.ons, queueView?.turnById).map((w) => w.id)).size;
+      if (n > 0) out[s.id] = n;
+    }
+    return out;
+  }, [personSessions, sessions, queueView]);
   const taskOfWorkspace = useMemo(() => workspaceTasks(allSessions ?? []), [allSessions]);
   // The shown session's queued turns, from the turn list already read every
   // POLL_MS (queued ones come first): whoever asked for them. The list carries
@@ -912,19 +954,19 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     const has = (id?: string | null) => !!id && saved.some((a) => a.id === id);
     // The newest session the person started, to match what the list selects:
     // a hidden asked child (another agent) must not set the + Session agent.
-    const newest = personSessions[0];
+    const newest = openFirst;
     setSelectedAgentId((cur) =>
       has(cur) ? cur : newest ? (has(newest.first_agent_id) ? newest.first_agent_id! : null) : (saved[0]?.id ?? null)
     );
-  }, [allSessions, personSessions, savedAgents]);
+  }, [allSessions, personSessions, savedAgents, openFirst]);
   useEffect(() => {
     // Keep a session chosen by hand even when it is an asked one off the list
     // (opened from its ask's origin link); only fall back to a person session.
     if (selectedSessionId !== null && sessions.some((s) => s.id === selectedSessionId)) return;
-    const next = personSessions[0]?.id ?? null;
+    const next = openFirst?.id ?? null;
     if (selectedSessionId === null) setSelectedSessionId(next);
     else chooseSession(next);
-  }, [sessions, personSessions]);
+  }, [sessions, personSessions, openFirst]);
 
   // A session the cockpit just started is selected as soon as it is listed.
   // Declared after the two effects above so its choice wins.
@@ -1243,6 +1285,18 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   );
   // Which build the service is, read once: it is fixed for the life of the
   // process. A source without the route, or a read that fails, shows none.
+  // Whether it steers a message to a running turn (data/steer.ts) is read
+  // here too, from its OpenAPI description: the one place that knows what
+  // the service is. A read that fails says it does not.
+  const steers = useServiceSays(dataSource, 'steers');
+  // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
+  // and whether agents keep a mode (data/agentMode.ts), from the same
+  // description. An older service refuses either field.
+  const takesAgent = useServiceSays(dataSource, 'takesSessionAgent');
+  const takesMode = useServiceSays(dataSource, 'takesAgentMode');
+  // Whether POST /api/v0/sessions picks the workspace from the agent's mode
+  // (data/sessionStart.ts); an older service needs one made first.
+  const ownWorkspace = useServiceSays(dataSource, 'opensOwnWorkspace') && !!dataSource.startSession;
   const [version, setVersion] = useState<VersionInfo | null>(null);
   useEffect(() => {
     if (!dataSource.getVersion) return;
@@ -1259,11 +1313,15 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     await dataSource.removeAgent!(id);
     setAgentsKey((k) => k + 1);
   };
-  // A draft's first message: the session and its first turn, in the workspace
-  // the draft already holds. The folder was checked when that workspace was
-  // made, so this cannot be refused for the folder.
-  const launchInWorkspace = async (workspace: string, req: RunRequest, title: string | undefined, gen: number): Promise<Started> => {
-    const started = await dataSource.startInWorkspace!(workspace, { ...req, title });
+  // A draft's first message: the session and its first turn. The one place
+  // that picks the call (data/sessionStart.ts): with no workspace, the service
+  // picks it from the agent's mode and checks the folder now; an older service
+  // gets the workspace the draft made when the dialog started, whose folder
+  // was checked then.
+  const launchDraft = async (workspace: string | undefined, req: RunRequest, title: string | undefined, gen: number): Promise<Started> => {
+    const started = workspace
+      ? await dataSource.startInWorkspace!(workspace, { ...req, title })
+      : await dataSource.startSession!({ ...req, title });
     refreshQueue?.();
     awaitTurn(gen, started);
     return started;
@@ -1271,9 +1329,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // A new session is a draft here: an empty conversation with the agent,
   // folder and name, where the first message is sent like every other (a "!"
   // line included). A session in AgentBus starts with its first turn, so the
-  // draft becomes one when that message is sent. Its workspace is made up front
-  // (createWorkspace), so the folder is already checked: the draft always names
-  // a good folder, and its first message cannot be refused for one.
+  // draft becomes one when that message is sent. On an older service its
+  // workspace is made up front (createWorkspace), so the folder is checked
+  // then; otherwise the service makes it with the session.
   // The latest workspace.updated result per workspace, as streamed.
   const [lastUpdates, setLastUpdates] = useState<Record<string, { result?: string; conflicts?: string[] }>>({});
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -1285,7 +1343,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     // draft -- and no session -- is ever made from a folder that cannot be
     // used. A listed folder goes by its reference; a typed path goes with the
     // machine picked, whose runner checks it.
-    const workspace = await dataSource.createWorkspace!(req);
+    const workspace = startsWithoutWorkspace(ownWorkspace, req) ? undefined : await dataSource.createWorkspace!(req);
     if (req.folder) rememberFolder(req.folder, req.machine);
     if (req.machine) rememberMachine(req.machine);
     // Only now that the workspace exists do we make this the newest send and
@@ -1312,14 +1370,21 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       refreshQueue?.();
       return next;
     }
-    const run = launchInWorkspace(d.workspace, { ...d.req, agent: agent ?? d.req.agent, prompt, idempotency_key: key }, d.title, gen);
+    // The session gets the agent the chat was started with, even when its
+    // first message is a "!" line that runs on shell.
+    const run = launchDraft(
+      d.workspace,
+      { ...d.req, agent: agent ?? d.req.agent, sessionAgent: takesAgent || !d.workspace ? d.req.agent : undefined, prompt, idempotency_key: key },
+      d.title,
+      gen
+    );
     draftRun.current = { id, started: run };
     let started: Started;
     try {
       started = await run;
     } catch (err) {
-      // Refused (e.g. the agent cannot start, not the folder -- that was
-      // checked when the workspace was made). The message stays as a failed
+      // Refused (e.g. the agent cannot start, or, where the service makes the
+      // workspace, the folder). The message stays as a failed
       // card the person can edit and send again, the agent picked right
       // there.
       if (draftRun.current?.started === run) draftRun.current = null;
@@ -1402,6 +1467,15 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       setPendingBySession((m) => ({ ...m, [k]: update(m[k] ?? []) }));
     },
     [shownSessionId, pendingAlias]
+  );
+  // Finds a session in the list already held, for the header's breadcrumb
+  // (data/breadcrumb.ts): a new function only when the list changes.
+  const sessionOf = useCallback((id: string) => sessions.find((x) => x.id === id), [sessions]);
+  // Reads where a steered message stands (data/steer.ts); the same function
+  // across renders, so its poll is not restarted.
+  const getMessage = useMemo(
+    () => (dataSource.getMessage ? (session: string, message: string) => dataSource.getMessage!(session, message) : undefined),
+    [dataSource]
   );
   // Reads a queued message's turn; the same function across renders, so the
   // poll that uses it is not restarted by every turn-list refresh.
@@ -1672,7 +1746,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   const harnessOfRef = (ref: string) => savedAgents?.find((a) => a.id === ref)?.harness ?? ref;
   // Agents offered as reviewer, one of a different vendor than the agent that
   // did the work first, which becomes the default.
-  const authorHarness = harnessOfRef(currentAgent(turns));
+  const author = sessionAgent(shown?.session, turns);
+  const authorHarness = author.harness || harnessOfRef(author.id);
   const reviewOptions = [...(savedAgents ?? [])].sort(
     (a, b) => Number(a.harness === authorHarness) - Number(b.harness === authorHarness)
   );
@@ -1875,6 +1950,16 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
 
       <SessionsColumn
         sessions={personSessions}
+        sessionOf={(id) => sessions.find((x) => x.id === id)}
+        waitingOn={waitingOn}
+        onStopTurn={cancelQueued}
+        // An "asked by" link: opens the asker as a card click does, leaving a
+        // draft and moving a narrow screen to the conversation.
+        onOpenSession={(id) => {
+          setDraft(null);
+          openSession(id);
+          columns.forward('convo');
+        }}
         listAgent={listAgent}
         onListAgent={savedAgents && savedAgents.length > 0 ? setListAgent : undefined}
         active={active}
@@ -1922,12 +2007,14 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
             title: draft.title || 'New session',
             folder: draft.req.folder,
             folder_ref: draft.req.folder_ref,
+            ...(draft.req.mode ? { mode: draft.req.mode } : {}),
             resumable: true,
             turnsList: [],
           }}
           resumable
           focusOnOpen
           onSend={sendDraft}
+          onOpenAgent={canKeepAgents && dataSource.updateAgent ? openAgent : undefined}
           pending={pendingBySession[draftKey(draft.id)] ?? NO_PENDING}
           onCancelQueued={cancelQueued}
           onPending={(u: PendingUpdate) => setPendingBySession((m) => ({ ...m, [draftKey(draft.id)]: u(m[draftKey(draft.id)] ?? []) }))}
@@ -1950,6 +2037,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           archived={sessionView.archived}
           open={sessionView.open}
           onSend={sendMessage}
+          onOpenAgent={canKeepAgents && dataSource.updateAgent ? openAgent : undefined}
+          steers={steers}
+          getMessage={getMessage}
+          sessionOf={sessionOf}
           prefill={prefill}
           onPrefillTaken={() => setPrefill(null)}
           savedDraft={draftsRef.current.get(sessionView.id)}
@@ -2148,6 +2239,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           updateAgent={(id, f) => dataSource.updateAgent!(id, f)}
           subscriptions={keysApi}
           loadModels={dataSource.getModels ? loadModels : undefined}
+          takesMode={takesMode}
           edit={agentsDialog.edit}
           stale={agentsDialog.stale}
           machines={runners.runners ?? undefined}

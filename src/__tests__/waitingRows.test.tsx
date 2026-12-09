@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// Waiting on: one row per session, whoever asked for its turns. It shows the
-// session's title, the agent, what it is doing and for how long, and how many
-// turns wait behind it, with Stop for the turn that runs. A click opens its
-// turns in queue order. A command shows under its session, or as a row of its
-// own when it belongs to no session.
+// Waiting on: one row per session, whoever asked for its turns. Every row
+// reads kind · title · who runs it · state · time · Stop (0.6.15,
+// components/StatusRow.tsx). A click opens its turns in queue order, as
+// child rows. A command shows under its session, or as a row of its own when
+// it belongs to no session.
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { askedWork } from '../data/askedWork';
@@ -42,21 +42,21 @@ describe('Waiting on: one row per session', () => {
   it('a session with a running turn and two queued deliveries is one row reading "2 waiting", and opens to its three turns in queue order', async () => {
     const r = await render(<Column />);
     expect(rows(r.container).length).toBe(1);
-    const text = rows(r.container)[0].querySelector('.m-asked')!.textContent!;
-    expect(text).toMatch(/^unlistable folder never taken as removed · Claude Code · opus · working( \d+m)?( \d+s)? · 2 waiting$/);
-    expect(r.container.querySelector('.wait-turns')).toBeNull();
-    await click(rows(r.container)[0].querySelector('.m-asked'));
-    const turns = Array.from(r.container.querySelectorAll('.wait-turn'));
+    const text = rows(r.container)[0].querySelector('.live-text')!.textContent!;
+    expect(text).toMatch(/^unlistable folder never taken as removed · Claude Code · working · (\d+m )?\d+s$/);
+    expect(r.container.querySelector('.wait-row[data-type="turn"]')).toBeNull();
+    await click(rows(r.container)[0].querySelector('.wait-text'));
+    const turns = Array.from(r.container.querySelectorAll('.wait-row[data-type="turn"]'));
     expect(turns.map((x) => x.getAttribute('data-turn'))).toEqual(['t_z_run', 't_m_res1', 't_a_res2']);
-    expect(turns.map((x) => x.textContent)).toEqual([
-      expect.stringMatching(/^Turn 7 · working/),
-      'Turn 8 · submitted · runs after the working turn · AgentBus result',
-      'Turn 9 · submitted · runs after 2 turns · AgentBus result',
+    expect(turns.map((x) => x.querySelector('.live-text')!.textContent)).toEqual([
+      expect.stringMatching(/^Turn 7 · Claude Code · working/),
+      'Turn 8 · Claude Code · submitted',
+      'Turn 9 · Claude Code · submitted',
     ]);
-    // Still one row; a second click closes it.
-    expect(rows(r.container).length).toBe(1);
+    // Still one group; a second click closes it.
+    expect(r.container.querySelectorAll('.wait-group').length).toBe(1);
     await click(rows(r.container)[0].querySelector('.wait-more'));
-    expect(r.container.querySelector('.wait-turns')).toBeNull();
+    expect(r.container.querySelector('.wait-row[data-type="turn"]')).toBeNull();
   });
 
   it('Stop targets the running turn, whatever order the turns come in', async () => {
@@ -74,7 +74,7 @@ describe('Waiting on: one row per session', () => {
     expect(group).not.toBeNull();
     const inside = Array.from(group.querySelectorAll('.wait-row'));
     expect(inside.map((x) => x.getAttribute('data-type'))).toEqual(['agent', 'command']);
-    expect(inside[1].querySelector('.wait-cmd')!.textContent!.trim()).toBe('make');
+    expect(inside[1].querySelector('.row-title')!.textContent).toBe('make gate');
     // One command only, not repeated as a row of its own.
     expect(r.container.querySelectorAll('.wait-row[data-type="command"]').length).toBe(1);
     // Commands of the waited-on session reach the list through waitedCommands too.
@@ -90,8 +90,11 @@ describe('Waiting on: one row per session', () => {
     expect(r.container.querySelector('.waiting-on > .wait-row[data-type="command"]')).not.toBeNull();
   });
 
-  it('keeps the program label for a command: "make", not "$ make gate"', async () => {
+  it('a command row reads command · its line · shell · working · time, the whole line on hover', async () => {
     const r = await render(<Column commands={[cmd('c_4', { line: 'cd /x && make gate > log; tail log' })]} />);
-    expect(r.container.querySelector('.wait-row[data-type="command"] .wait-cmd')!.textContent!.trim()).toBe('make');
+    const row = r.container.querySelector('.wait-row[data-type="command"]')!;
+    expect(row.querySelector('.wait-type')!.textContent).toBe('command');
+    expect(row.querySelector('.live-text')!.textContent).toMatch(/^cd \/x && make gate > log; tail log · shell · working · \d+s$/);
+    expect(row.querySelector('.row-title')!.getAttribute('title')).toBe('cd /x && make gate > log; tail log');
   });
 });

@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { CLOSE_STALL_MS, WorkspacesApi } from '../components/Workspaces';
-import { askedLine, askedWork } from '../data/askedWork';
+import { askedWork } from '../data/askedWork';
 import { ApiOn, ApiTurn, TurnsClient } from '../data/jobs';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { createEmptyUsage } from '../data/turns';
@@ -188,7 +188,6 @@ describe('asked work from an on over a whole session (0.6.8)', () => {
     ]);
     expect(work.every((w) => w.title === 'Build the export button' && w.by === 'T1')).toBe(true);
     expect(work[1].behind).toEqual({ turn: 'tb2', number: 2, state: 'working' });
-    expect(askedLine(work[1], 'Codex', false, false, Date.now())).toBe('Codex submitted · behind turn 2, working');
     // Another session waits on nothing.
     expect(askedWork(sessions, 'k1', ofSession, ons, byId)).toEqual([]);
   });

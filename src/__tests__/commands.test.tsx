@@ -220,14 +220,16 @@ describe('Waiting on: everything a session waits for, above the message box', ()
     // The list is above the input, not in the chat.
     expect(r.container.querySelector('#c-msgs .wait-row')).toBeNull();
     expect(r.container.querySelector('#c-reply .waiting-on .sub-h')!.textContent).toBe('Waiting on');
-    expect(types(r.container)).toEqual(['agent', 'agent']);
+    // A command says command, not agent (0.6.15).
+    expect(types(r.container)).toEqual(['agent', 'command']);
     const [a, c] = rows(r.container);
-    expect(a.querySelector('.asked-title')!.textContent).toBe('Build the export button');
-    expect(a.querySelector('.asked-line')!.textContent).toMatch(/^working 1m \ds$/);
-    expect(c.querySelector('.wait-cmd')!.getAttribute('title')).toBe(LONG);
-    // Named by the program it runs; the whole line is on hover.
-    expect(c.querySelector('.wait-cmd')!.textContent!.trim()).toBe('npx');
-    expect(c.querySelector('.asked-line')!.textContent).toMatch(/^running · 2m \ds$/);
+    expect(a.querySelector('.row-title')!.textContent).toBe('Build the export button');
+    expect(a.querySelector('.live-text')!.textContent).toMatch(/^Build the export button · Codex · working · 1m \ds$/);
+    // Titled by its command line, cut short; the whole line is on hover.
+    expect(c.querySelector('.row-title')!.getAttribute('title')).toBe(LONG);
+    expect(c.querySelector('.row-who')!.textContent).toBe('shell');
+    expect(c.querySelector('.row-state')!.textContent).toBe('working');
+    expect(c.querySelector('.row-time')!.textContent).toMatch(/^2m \ds$/);
     await click(a.querySelector('.wait-stop'));
     expect(stopAsked).toHaveBeenCalledWith('t_b1');
     expect(a.querySelector('.wait-stop')!.textContent).toBe('Stopping…');
@@ -245,7 +247,7 @@ describe('Waiting on: everything a session waits for, above the message box', ()
       <ConvoColumn session={s} selectedTurn={null} onSelectTurn={() => {}} agents={agents} asked={asked} agentCommands={commands} onStopCommand={async () => 'stopping'} />
     );
     const r = await render(view([agentWork], [cmd('c_1')]));
-    expect(types(r.container)).toEqual(['agent', 'agent']);
+    expect(types(r.container)).toEqual(['agent', 'command']);
     // The command ends: its row goes, the agent's stays.
     const done = cmd('c_1', { state: 'completed', exit_code: 0, output: 'ok', duration_ms: 1000 });
     await act(async () => r.root.render(view([agentWork], [done])));
@@ -263,10 +265,12 @@ describe('Waiting on: everything a session waits for, above the message box', ()
       <ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} agents={agents} asked={[shellWork]} onStopAsked={async () => 'stopping'}
         agentCommands={[cmd('t_sh1', { line: LONG })]} onStopCommand={async () => 'stopping'} />
     );
-    expect(types(r.container)).toEqual(['agent']);
+    expect(types(r.container)).toEqual(['command']);
     const [row] = rows(r.container);
-    expect(row.querySelector('.wait-cmd')!.getAttribute('title')).toBe(LONG);
-    expect(row.querySelector('.asked-line')!.textContent).toMatch(/^running · (29|3\d)s$/);
+    expect(row.querySelector('.row-title')!.getAttribute('title')).toBe(LONG);
+    expect(row.querySelector('.row-who')!.textContent).toBe('shell');
+    expect(row.querySelector('.row-state')!.textContent).toBe('working');
+    expect(row.querySelector('.row-time')!.textContent).toMatch(/^(29|3\d)s$/);
     expect(row.querySelector('.wait-stop')).not.toBeNull();
   });
 

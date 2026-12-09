@@ -1,15 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { Button, FoldButton, NewButton, Select } from './Controls';
 import { SESSION, Sessions, SESSIONS } from '../words';
-import { liveStatus, LiveTurns } from '../data/liveStatus';
+import { formatElapsed, liveStatus, LiveTurns } from '../data/liveStatus';
 import { sessionAgents } from '../data/turns';
 import { modeOf, SavedAgent, SessionSummary } from '../types';
 import { useNow } from '../utils/useNow';
 import { formatAgo, formatCost, formatTokens } from '../utils/format';
 import { Cost } from './Cost';
 import { CopyButton, MenuIcon, PencilIcon, SessionStatus } from './Icons';
-import { LiveLine } from './LiveLine';
+import { StatusRow } from './StatusRow';
+import { rowWho, stateLook } from '../data/statusRow';
+import { sessionAgent } from '../data/sessionAgent';
+import { turnAtWork } from '../data/turnState';
 import { TitleEdit } from './TitleEdit';
+import { askedBy } from '../data/askedRows';
 
 interface SessionsColumnProps {
   sessions: SessionSummary[];
@@ -18,6 +22,12 @@ interface SessionsColumnProps {
   active?: Set<string>;
   selectedSessionId: string | null;
   onSelectSession: (sessionId: string) => void;
+  // A session another session asked for shows an "asked by" link to its asker
+  // (data/askedRows.ts). sessionOf finds the asker, to name it by its title,
+  // also when this list does not show it; onOpenSession opens it. Without
+  // onOpenSession the label is plain text.
+  sessionOf?: (id: string) => SessionSummary | undefined;
+  onOpenSession?: (sessionId: string) => void;
   // Given only when the source can start sessions.
   onNewSession?: () => void;
   // True when the service has no sessions at all.
@@ -25,8 +35,13 @@ interface SessionsColumnProps {
   // No agent is saved yet, on a service that keeps them: New waits for one.
   noAgentYet?: boolean;
   // The latest turn of each session with its events, from the stream. A
-  // card whose turn runs shows its live status in place of cost and time.
+  // card whose turn runs shows a status row under it (components/StatusRow.tsx).
   live?: LiveTurns;
+  // How many sessions each session waits on while its own turn is done: its
+  // card shows "waiting on N" in the same row.
+  waitingOn?: Record<string, number>;
+  // Stops a turn (POST /api/v0/turns/{id}/stop): the Stop of a status row.
+  onStopTurn?: (turnId: string) => Promise<unknown>;
   // Given when the source can name sessions: a new title for one. Rejects
   // with the API's words.
   onRename?: (sessionId: string, title: string) => Promise<void>;
@@ -57,6 +72,10 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
   active,
   selectedSessionId,
   onSelectSession,
+  sessionOf,
+  waitingOn,
+  onStopTurn,
+  onOpenSession,
   onNewSession,
   empty,
   live,
@@ -142,20 +161,47 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
           // One quiet line: the cost (tokens when no cost is known) and when it
           // was last active.
           const metaTitle = `${s.turns} ${s.turns === 1 ? 'turn' : 'turns'}${s.last ? ` · last active ${new Date(s.last).toLocaleString()}` : ''}`;
-          const meta = status ? (
-            <span className="s-m s-live" title={metaTitle}>
-              <LiveLine status={status} />
-            </span>
-          ) : (
+          const meta = (
             <span className="s-m" title={metaTitle}>
               {formatCost(s.cost_usd) ? <Cost usd={s.cost_usd} complete={s.cost_complete} /> : `${formatTokens(s.usage)} tokens`}
               {ago ? ` · ${ago}` : ''}
             </span>
           );
+          // A turn at work, or a turn done while sessions it asked for are not:
+          // one status row under the card, as in Waiting on.
+          const waits = status ? 0 : waitingOn?.[s.id] ?? 0;
+          // Who runs it: the session's own agent, from its row.
+          const own = sessionAgent(s);
+          const statusRow =
+            status || waits > 0 ? (
+              <StatusRow
+                className="s-status"
+                who={rowWho({ agent: own.id, harness: own.harness }, agents)}
+                look={stateLook(status ? (turnAtWork(s.state) ? s.state : 'working') : undefined, waits)}
+                time={status ? formatElapsed(liveNow - status.startedMs) : undefined}
+                onStop={status && onStopTurn && live?.[s.id] ? () => onStopTurn(live[s.id].turn) : undefined}
+                stopKey={live?.[s.id]?.turn}
+                data={{ 'status-of': s.id }}
+              />
+            ) : null;
           // The agents that took part, from the session's first and latest turns.
           const who = sessionAgents(s, agents);
           const ran = who.length > 0 ? <span className="s-ag">{who.join(', ')}</span> : null;
           const isEditing = editing === s.id && !!onRename;
+          // Asked by another session: a small line under the card links to the asker.
+          const asker = askedBy(s, (id) => sessionOf?.(id));
+          const askedLine = asker ? (
+            <div className="s-from">
+              asked by{' '}
+              {onOpenSession ? (
+                <Button kind="link" className="s-asker" title={asker.label} onClick={() => onOpenSession(asker.id)}>
+                  {asker.label}
+                </Button>
+              ) : (
+                <span className="s-asker">{asker.label}</span>
+              )}
+            </div>
+          ) : null;
           // While its turn runs, the cost moves to the title line (as in the sketch).
           // The selected card's name starts a rename when clicked.
           {/* One slot of status marks after the name: running dot, Sandbox
@@ -220,6 +266,8 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
                   )}
                 </div>
                 {pencil}
+                {askedLine}
+                {statusRow}
               </div>
             );
           }
@@ -231,6 +279,8 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
                 {meta}
               </button>
               {pencil}
+              {askedLine}
+              {statusRow}
             </div>
           );
         })}

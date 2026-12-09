@@ -1,5 +1,4 @@
 import { createContext, useContext } from 'react';
-import { WorkspaceMode } from '../types';
 
 // The last few folders a session was started in, kept in localStorage so they
 // survive the tab: one list per machine (its id, a runner's connector), and
@@ -26,32 +25,6 @@ export function rememberFolder(folder: string, machine?: string): void {
     localStorage.setItem(keyOf(machine), JSON.stringify(list));
   } catch {
     // Storage blocked: the field just starts empty next time.
-  }
-}
-
-// The mode of the last new session (direct, copy or sandbox), remembered per
-// viewer so the dialog offers the same choice next time. Anything else, or
-// storage blocked, reads as copy. A choice kept before Sandbox existed
-// ('agentbus.sandbox': '0' for the folder as it is, '1' for a copy) still reads.
-const MODE_KEY = 'agentbus.mode';
-const OLD_SANDBOX_KEY = 'agentbus.sandbox';
-
-export function lastMode(): WorkspaceMode {
-  try {
-    const m = localStorage.getItem(MODE_KEY);
-    if (m === 'direct' || m === 'copy' || m === 'sandbox') return m;
-    return localStorage.getItem(OLD_SANDBOX_KEY) === '0' ? 'direct' : 'copy';
-  } catch {
-    return 'copy';
-  }
-}
-
-export function rememberMode(mode: WorkspaceMode): void {
-  try {
-    localStorage.setItem(MODE_KEY, mode);
-    localStorage.removeItem(OLD_SANDBOX_KEY);
-  } catch {
-    // Storage blocked: a copy is offered next time.
   }
 }
 

@@ -2,6 +2,7 @@ import type { WorkspaceOutcome } from './data/outcome';
 import type { Compaction, Policy, SettingsInfo, Versioned } from './data/settings';
 import type { FolderInfo } from './data/folders';
 import type { TurnState } from './data/turnState';
+import type { MessageState, Sent } from './data/steer';
 export interface Usage {
   input_tokens: number;
   output_tokens: number;
@@ -416,6 +417,9 @@ export interface AgentFields {
   // What the agent is for, at most 500 bytes (0.6.14). Absent when none was
   // given. On PUT, absent keeps the stored one and "" clears it.
   description?: string;
+  // Where its sessions run: direct, copy or sandbox (0.6.15, data/agentMode.ts).
+  // Sent only to a service that keeps it.
+  mode?: WorkspaceMode;
 }
 
 // A saved agent, from GET /api/v0/agents. A turn names it by id.
@@ -453,6 +457,10 @@ export interface RunRequest {
   // The session's name, set on POST /api/v0/sessions. Absent leaves the first
   // message as its title.
   title?: string;
+  // The agent the chat was started with, set on POST /api/v0/sessions as the
+  // session's own agent, where the service takes it. The first turn may name
+  // another (shell, for a "!" line). Absent sends none.
+  sessionAgent?: string;
   prompt: string;
   model?: string;
   idempotency_key?: string;
@@ -652,6 +660,10 @@ export interface Started {
   // The idempotency key had made this turn already.
   existing?: boolean;
   base_url?: string;
+  // Steer (data/steer.ts): the message id, and what steer did with it. When
+  // sent.pending, the message was offered to the running turn and turn is the
+  // id it takes only if it has to run.
+  sent?: Sent;
 }
 
 // Where a queued message's turn stands (GET /api/v0/turns/<id>): ended, and
@@ -975,6 +987,17 @@ export interface DataSource {
   decideApproval?(id: string, decision: ApprovalDecision): Promise<void>;
   // GET /api/v0/version: which build the service is. Read once.
   getVersion?(): Promise<VersionInfo>;
+  // GET /api/v0/openapi.json: whether the service steers a message to a
+  // running turn (data/steer.ts). Read once, beside the version.
+  steers?(): Promise<boolean>;
+  // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
+  // from the same OpenAPI description. App reads it once, beside steers.
+  takesSessionAgent?(): Promise<boolean>;
+  // Whether agents keep a mode (data/agentMode.ts), from the same description.
+  takesAgentMode?(): Promise<boolean>;
+  // GET /api/v0/sessions/{id}/messages/{message}: where a message stands
+  // (data/steer.ts). null for an answer the cockpit cannot read.
+  getMessage?(session: string, message: string): Promise<MessageState | null>;
   listAgents?(): Promise<SavedAgent[]>;
   // Where a queued message's turn stands, by the session and turn
   // POST /api/v0/turns answered with.
@@ -1030,6 +1053,12 @@ export interface DataSource {
   // createWorkspace already made, so the folder is never re-checked there.
   createWorkspace?(req: SessionSetup): Promise<string>;
   startInWorkspace?(workspace: string, req: RunRequest): Promise<Started>;
+  // A service that picks the workspace from the agent's mode (0.6.15,
+  // data/sessionStart.ts): the session from the agent and folder, then its
+  // first turn. opensOwnWorkspace says, from the OpenAPI description, whether
+  // the service does.
+  startSession?(req: RunRequest): Promise<Started>;
+  opensOwnWorkspace?(): Promise<boolean>;
   // agent names a saved agent: the turn runs on it, in the session's folder.
   sendMessage?(
     sessionId: string,

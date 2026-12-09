@@ -1,3 +1,5 @@
+import type { WorkspaceMode } from './types';
+
 // The cockpit's own words for the things it names, in one place, so a rename
 // is one edit here. The nouns match the API (/api/v0/sessions, /agents,
 // /runners, /subscriptions). Text the API sends is shown in its own words and
@@ -6,6 +8,14 @@
 // The product, as the person meets it. Never "control" or "the service" on
 // screen: that is the framework's word for its own part.
 export const PRODUCT = 'AgentBus';
+
+// What each mode does, one line under the choice: in the New session dialog
+// and in the agent dialog.
+export const MODE_NOTE: Record<WorkspaceMode, string> = {
+  direct: 'Works in your folder as it is, with no copy to apply.',
+  copy: 'Works in a copy. Your folder changes only when you apply.',
+  sandbox: 'Works in a copy, under your Sandbox rules.',
+};
 
 // One name for a list of turns: the API's "session". Never "conversation" or
 // "chat" on screen.
@@ -68,6 +78,7 @@ export const STATE = {
   starting: 'starting',
   finishing: 'finishing',
   stopping: 'stopping…',
+  delivered: 'delivered',
   waiting: 'waiting',
   online: 'online',
   offline: 'offline',

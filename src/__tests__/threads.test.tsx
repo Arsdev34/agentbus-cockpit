@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { SessionsColumn } from '../components/SessionsColumn';
-import { askedWork, waitTree, waitTreeLine } from '../data/askedWork';
+import { askedWork, waitTree } from '../data/askedWork';
 import { ApiTurn } from '../data/jobs';
 import { deliveredResult } from '../data/replies';
 import { createEmptyUsage, turnOrigin } from '../data/turns';
@@ -198,18 +198,17 @@ describe('4. the person’s sessions are listed, by agent', () => {
   const started = (session: string, turn: string, agent: string, origin?: unknown) =>
     ev({ session, kind: 'turn.started', turn, text: `do ${session}`, agent: 'claude', agent_id: agent, folder: '/w', ...(origin ? { origin } : {}) });
 
-  it('leaves asked threads out and cuts the list to one agent', async () => {
+  it('lists asked agent threads and cuts the list to one agent', async () => {
     const lr = liveReplay(
       [started('p', 'T1', 'ag_builder'), started('q', 'Q1', 'ag_reviewer'), started('c', 'C1', 'ag_reviewer', { kind: 'asked', session: 'p', turn: 'T1' })],
       { listAgents: async () => AGENTS }
     );
     const r = await render(<App dataSource={lr.source} />);
     const listed = () => Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
-    await until(() => listed().includes('q') && listed().includes('p'), 'both listed');
-    expect(listed()).not.toContain('c');
+    await until(() => listed().includes('q') && listed().includes('p') && listed().includes('c'), 'all three listed');
     await choose(r.container.querySelector('#sessions')!, 'list_agent', 'ag_reviewer');
     await until(() => !listed().includes('p'), 'only the reviewer’s sessions');
-    expect(listed()).toEqual(['q']);
+    expect([...listed()].sort()).toEqual(['c', 'q']);
     await choose(r.container.querySelector('#sessions')!, 'list_agent', '');
     await until(() => listed().includes('p'), 'every agent again');
     r.unmount();
@@ -272,7 +271,7 @@ describe('5. Waiting on shows the whole subtree', () => {
   const sessions = [
     row('chief', { first_agent_id: 'ag_chief' }),
     row('b', { first_agent_id: 'ag_builder', origin: { kind: 'asked', session: 'chief', turn: 'T1' } }),
-    row('r', { first_agent_id: 'ag_reviewer', first_agent: 'codex', origin: { kind: 'asked', session: 'b', turn: 'B1' } }),
+    row('r', { first_agent_id: 'ag_reviewer', first_agent: 'codex', agent: 'codex', origin: { kind: 'asked', session: 'b', turn: 'B1' } }),
   ];
   const turns: ApiTurn[] = [
     { id: 'B1', session: 'b', agent: 'claude', agent_id: 'ag_builder', folder: '/w', state: 'completed' },
@@ -288,7 +287,8 @@ describe('5. Waiting on shows the whole subtree', () => {
     const ons = [{ id: 'on_1', event: 'turn.completed', session: 'chief', filter: { session: 'b' } }];
     const [o] = askedWork(sessions, 'chief', turnsOf, ons as never, (id) => turns.find((t) => t.id === id));
     expect(o).toMatchObject({ id: 'b', state: 'waiting' });
-    expect(waitTreeLine(waitTree(sessions, 'chief', turnsOf), (n) => n.agent!)).toBe('ag_builder, waiting on ag_reviewer, working');
+    const tree = waitTree(sessions, 'chief', turnsOf);
+    expect(tree.map((n) => [n.agent, n.doing, n.below.map((b) => [b.agent, b.doing])])).toEqual([['ag_builder', 'waiting', [['ag_reviewer', 'working']]]]);
   });
 
   it('with ons, lists a waiting thread only when one of this session’s ons covers it', () => {
@@ -301,13 +301,15 @@ describe('5. Waiting on shows the whole subtree', () => {
     expect(askedWork(sessions, 'chief', turnsOf, one as never, byId).map((w) => [w.id, w.state])).toEqual([['b', 'waiting']]);
   });
 
-  it('reads "Builder, waiting on Reviewer (Codex), working"', async () => {
+  it('reads Builder "waiting on 1", with Reviewer a child row under it, working (0.6.15)', async () => {
     const asked = askedWork(sessions, 'chief', turnsOf);
     const r = await render(
       <ConvoColumn session={session([turn()], { id: 'chief', first_agent_id: undefined })} selectedTurn={null} onSelectTurn={() => {}} agents={AGENTS} asked={asked} />
     );
-    const line = r.container.querySelector('.m-asked .live-text')!;
-    expect(line.querySelector('.asked-agent')!.textContent).toBe('Builder');
-    expect(line.querySelector('.asked-line')!.textContent).toBe('waiting on Reviewer (Codex), working');
+    const rows = [...r.container.querySelectorAll('.waiting-on .status-row')];
+    expect(rows.map((x) => x.querySelector('.row-state')!.textContent)).toEqual(['waiting on 1', 'working']);
+    expect(rows.map((x) => x.getAttribute('data-look'))).toEqual(['warn', 'run']);
+    expect(rows.map((x) => x.classList.contains('child'))).toEqual([false, true]);
+    expect(rows[1].querySelector('.row-who')!.textContent).toBe('Codex');
   });
 });

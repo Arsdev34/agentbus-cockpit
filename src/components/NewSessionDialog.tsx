@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderInfo, isAgentBusCopy, lastMachine, lastMode, RECENT_KEEP, recentFolders, rememberMode, shortPaths } from '../data/folders';
-import { Harness, RunnerInfo, SavedAgent, SessionSetup, WorkspaceMode } from '../types';
+import { FolderInfo, isAgentBusCopy, lastMachine, RECENT_KEEP, recentFolders, shortPaths } from '../data/folders';
+import { agentMode } from '../data/agentMode';
+import { Harness, RunnerInfo, SavedAgent, SessionSetup } from '../types';
 import { agentLine } from './AgentsDialog';
-import { Button, Seg, Select } from './Controls';
+import { Button, Select } from './Controls';
 import { Dialog, DialogActions } from './Dialog';
 import { CloseIcon, PlusIcon } from './Icons';
 import { Notice, WithCode } from './Notice';
@@ -18,7 +19,7 @@ interface NewSessionDialogProps {
   loadAgents: () => Promise<SavedAgent[]>;
   // The harnesses, to say which agents cannot start here. Optional.
   loadHarnesses?: () => Promise<Harness[]>;
-  // Sets the session up (folder, mode, agent, name) and opens its empty
+  // Sets the session up (agent, folder, name) and opens its empty
   // conversation, where the first message is sent like every other. Rejects
   // with the API's message when the folder or agent is refused.
   onStart: (req: SessionSetup, title?: string) => Promise<void>;
@@ -39,13 +40,6 @@ interface NewSessionDialogProps {
   // names no machine, where the folder is a path on the one AgentBus runs on.
   machines?: RunnerInfo[];
 }
-
-// What each mode does, under the choice.
-const MODE_NOTE: Record<WorkspaceMode, string> = {
-  direct: 'Works in your folder as it is, with no copy to apply.',
-  copy: 'Works in a copy. Your folder changes only when you apply.',
-  sandbox: 'Works in a copy, under your Sandbox rules.',
-};
 
 // A refused typed folder, in plain words. The service's own text is written
 // for programs (it names fields and endpoints), so the dialog says what the
@@ -246,10 +240,6 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   // The row being typed in, and what it holds. Picking a folder is not typing.
   const [typedRow, setTypedRow] = useState<number | null>(null);
   const [name, setName] = useState('');
-  // The session's mode, remembered per viewer: direct (the agent works in the
-  // folder as it is), copy (the default: a copy behind a wall, whose changes
-  // you apply) or sandbox (a copy under the permission rules).
-  const [mode, setMode] = useState<WorkspaceMode>(lastMode);
   const [starting, setStarting] = useState(false);
   // The machine is checking a typed folder (the service answered 202).
   const [checking, setChecking] = useState(false);
@@ -279,6 +269,11 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   }, [loadAgents, loadHarnesses]);
 
   const chosen = agents?.find((a) => a.id === agent);
+  // Where the session runs is the agent's mode, set in the agent's dialog
+  // (his call 2026-12-09: no point of drift). The service picks the workspace
+  // from it; an older service is sent it with the workspace. A Direct agent
+  // works in one folder.
+  const mode = agentMode(chosen);
   const filled = (w: Where | null) => !!w && ('ref' in w || w.path.trim() !== '');
   const hasWhere = wheres.every(filled);
   // Several folders are one per row, on one machine: the service refuses the
@@ -289,7 +284,10 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   const twice = several && wheres.some((_, i) => isDup(i));
   const rowMachines = new Set(wheres.flatMap((w) => (w && 'ref' in w && w.machine ? [w.machine] : [])));
   const mixed = several && rowMachines.size > 1;
-  const rowsOk = !twice && !mixed;
+  // A Direct agent works in one folder: folders added for another agent wait
+  // until all but one are removed.
+  const oneOnly = several && mode === 'direct';
+  const rowsOk = !twice && !mixed && !oneOnly;
   const machineOk = !byMachine || (!!picked && picked.online);
   const ready = agent !== '' && hasWhere && rowsOk && machineOk && !starting;
 
@@ -331,8 +329,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
         : 'ref' in one
           ? { folder_ref: one.ref, machine: one.machine }
           : { folder: one.path.trim(), ...(byMachine ? { machine: machine } : {}) };
-      rememberMode(mode);
-      await onStart({ agent, ...at, mode, onChecking: () => setChecking(true) }, name.trim() || undefined);
+      await onStart({ agent, ...at, ...(mode ? { mode } : {}), onChecking: () => setChecking(true) }, name.trim() || undefined);
     } catch (err) {
       setChecking(false);
       const msg = (err as Error).message;
@@ -456,6 +453,11 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
             All folders of a session are on one machine.
           </Notice>
         )}
+        {oneOnly && (
+          <Notice kind="error" className="nd-missing nd-one">
+            A Direct agent works in one folder. Remove the others.
+          </Notice>
+        )}
         {!hasWhere && tried && (
           <Notice kind="error" className="nd-missing">
             {several ? 'Pick a folder for each row, or remove it.' : 'Pick a folder to start.'}
@@ -472,26 +474,6 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
         )}
         <div className="nd-note">
           {byMachine ? `A folder on ${picked?.name ?? 'the machine picked'}.` : `A folder on the machine ${PRODUCT} runs on.`}
-        </div>
-        <div className="nd-field nd-sandbox">
-          <span>Where it runs</span>
-          <Seg
-            label="Where the session runs"
-            dataKey="mode"
-            value={mode}
-            options={[
-              {
-                value: 'direct',
-                label: 'Direct',
-                disabled: several,
-                title: several ? 'Direct works in one folder' : undefined,
-              },
-              { value: 'copy', label: 'Copy' },
-              { value: 'sandbox', label: 'Sandbox', title: 'A copy that also runs under your permission rules' },
-            ]}
-            onChange={(v) => setMode(v as WorkspaceMode)}
-          />
-          <div className="nd-note">{MODE_NOTE[mode]}</div>
         </div>
         <label>
           <span>Name (optional)</span>

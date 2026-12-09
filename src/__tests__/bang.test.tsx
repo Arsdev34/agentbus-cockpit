@@ -6,7 +6,8 @@
 // one before it.
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ConvoColumn, currentAgent, editText } from '../components/ConvoColumn';
+import { ConvoColumn, editText } from '../components/ConvoColumn';
+import { sessionAgent } from '../data/sessionAgent';
 import { bangLine, turnCommand } from '../data/commands';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { createEmptyUsage } from '../data/turns';
@@ -198,8 +199,8 @@ describe('a turn of the shell agent in the chat', () => {
     expect(onStopAsked).toHaveBeenCalledWith('t_bang');
   });
 
-  it('leaves the conversation on the agent before it', () => {
-    expect(currentAgent([turn(), ran])).toBe('ag_claude');
+  it('leaves the conversation on the agent before it (an older service, whose row names no agent of its own)', () => {
+    expect(sessionAgent({}, [turn(), ran]).id).toBe('ag_claude');
   });
 
   it('reads as a command from the turn record', () => {

@@ -1,18 +1,21 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatElapsed, liveStatus, LiveTurn, RUNNER_WAIT_MS, steadyNow } from '../data/liveStatus';
 import { harnessName, neverStarted, turnNotes } from '../data/turns';
-import { programOf } from '../data/program';
-import { CockpitEvent, Level, modeOf, QueuedTurn, SavedAgent, SessionDetail, SessionEventsOptions, ShellRun, Started, Turn, TurnDetail, TurnOrigin, Answer } from '../types';
+import { CockpitEvent, Level, modeOf, QueuedTurn, SavedAgent, SessionDetail, SessionEventsOptions, ShellRun, Started, Turn, TurnDetail, TurnOrigin, Answer, WorkspaceMode } from '../types';
 import { useNow } from '../utils/useNow';
 import { Markdown } from './Markdown';
 import { formatCost, formatTokens, stateLabel, turnStateClass } from '../utils/format';
 import { Cost } from './Cost';
 import { folderLabel, sessionFolderRef, useFolders } from '../data/folders';
 import { LiveLine } from './LiveLine';
-import { AskedWork, askedDoing, askedReview, askedType, doingWord, queuedWaitMs, SHELL_HARNESS, waitingSessions, WaitNode } from '../data/askedWork';
+import { AskedWork, askedType, SHELL_HARNESS, waitingSessions, WaitNode } from '../data/askedWork';
+import { rowState, rowWho, stateLook } from '../data/statusRow';
+import { StatusRow } from './StatusRow';
+import { sessionAgent } from '../data/sessionAgent';
+import { modeRefused } from '../data/agentMode';
 import { bangLine, commandEnded, turnCommand } from '../data/commands';
 import { TitleEdit } from './TitleEdit';
-import { ArrowDownIcon, ChevIcon, DownIcon, PencilIcon, SessionStatus, TurnStateIcon } from './Icons';
+import { ArrowDownIcon, ChevIcon, DownIcon, MODE_TIP, PencilIcon, SessionStatus } from './Icons';
 import { CommandLine } from './CommandLine';
 import { ApiCommand } from '../data/jobs';
 import { ShellEntry } from './ShellEntry';
@@ -27,6 +30,8 @@ import { BackButton } from './BackButton';
 import { TOO_BIG } from './Changes';
 import { endTop, followsEnd, replyStartTop } from '../utils/autoscroll';
 import { earlierTurns, turnTotal } from '../data/turnRows';
+import { fromPerson, MessageState, notSteeredLine, senderName, steerNotes, steerOf } from '../data/steer';
+import { breadcrumb, CrumbSession } from '../data/breadcrumb';
 
 interface ConvoColumnProps {
   session: SessionDetail;
@@ -50,6 +55,16 @@ interface ConvoColumnProps {
   // message's idempotency_key, which its turn carries. A message sent while
   // a turn runs is queued behind it: the answer says queued.
   onSend?: (prompt: string, agent: string | undefined, key: string) => Promise<Started | undefined | void>;
+  // Opens a saved agent's dialog: the link on a send its mode refused.
+  onOpenAgent?: (agent: SavedAgent) => void;
+  // The service steers (data/steer.ts): a message to the agent of the running
+  // turn goes to that turn as a note, so Send says Send, not Queue.
+  steers?: boolean;
+  // Reads where a message offered to the running turn stands (data/steer.ts).
+  getMessage?: (session: string, message: string) => Promise<MessageState | null>;
+  // Finds a session by id in the list the cockpit holds, to show where this
+  // one sits in the tree of asks (data/breadcrumb.ts). Absent: no breadcrumb.
+  sessionOf?: (id: string) => CrumbSession | undefined;
   // Reads a queued message's turn by its id, so one that ends without
   // starting shows as failed rather than queued for good.
   queuedTurn?: (session: string, turn: string) => Promise<QueuedTurn>;
@@ -203,41 +218,20 @@ export function refusalText(msg: string, agentId?: string, agentName?: string): 
   return out.replace(/\s*\((?:GET|POST|PUT|PATCH|DELETE) \/api\/[^)]*\)/g, '').trim();
 }
 
+// Where a session runs, for the label in its header: a Direct session's
+// folder (its last part, the whole on hover), or Copy or Sandbox. None when
+// a Direct session names no folder.
+export function sessionWhere(mode: WorkspaceMode, folder: string | undefined): { text: string; tip: string } | null {
+  if (mode !== 'direct') return { text: mode === 'sandbox' ? 'Sandbox' : 'Copy', tip: MODE_TIP[mode] };
+  if (!folder) return null;
+  return { text: folder.replace(/\/+$/, '').split('/').pop() || folder, tip: `Works in ${folder} as it is` };
+}
+
 // The name of an agent an origin names: a saved agent's id, else a harness.
 export function agentNameOf(id: string | undefined, agents?: SavedAgent[]): string {
   if (!id) return 'an agent';
   return agents?.find((a) => a.id === id)?.name ?? harnessName(id);
 }
-
-// An agent in the Waiting on tree: its name, and its harness when the name
-// does not say it: "Reviewer (Codex)".
-export function waitName(agent: string | undefined, harness: string | undefined, agents?: SavedAgent[]): string {
-  const name = agentNameOf(agent, agents);
-  const h = harness ? harnessName(harness) : '';
-  return h && h !== name ? `${name} (${h})` : name;
-}
-
-// The Waiting on subtree: the words of waitTreeLine, with each thread's
-// turn state as an icon after its name (the word only in its tooltip).
-const WaitTreeLine: React.FC<{ nodes: WaitNode[]; agents?: SavedAgent[] }> = ({ nodes, agents }) => (
-  <>
-    {nodes.map((n, i) => (
-      <React.Fragment key={n.id}>
-        {i > 0 && '; '}
-        {waitName(n.agent, n.harness, agents)}
-        {n.turnState && <TurnStateIcon state={n.turnState} />}
-        {', '}
-        {n.doing === 'waiting' && n.below.length > 0 ? (
-          <>
-            waiting on <WaitTreeLine nodes={n.below} agents={agents} />
-          </>
-        ) : (
-          doingWord(n.doing)
-        )}
-      </React.Fragment>
-    ))}
-  </>
-);
 
 // A link to another session: the one asked work ran in, or the one that
 // asked. Its text is the line it stands in for. Its click opens that session
@@ -357,20 +351,6 @@ export function selectsText(el: Element): boolean {
   return (!!sel.anchorNode && el.contains(sel.anchorNode)) || (!!sel.focusNode && el.contains(sel.focusNode));
 }
 
-// The saved agent a session's next message goes to by default: the one that
-// ran its latest turn. A turn started by harness name alone names the
-// harness, which is also the id of that harness's default agent.
-export function currentAgent(turns: Turn[]): string {
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const t = turns[i];
-    // A "!" line ran on the shell agent: the conversation's agent is the
-    // one before it.
-    if (t.agent === SHELL_HARNESS) continue;
-    if (t.agentId || t.agent) return t.agentId ?? t.agent ?? '';
-  }
-  return '';
-}
-
 // The text Edit puts back in the box for a queued message. A command goes
 // back with its "!": one sent from this page kept it, and one read from the
 // record holds only its line, so it gets it back whatever the line starts
@@ -386,7 +366,14 @@ export interface Pending {
   key: string;
   prompt: string;
   turnsAtSend: number;
-  state: 'sending' | 'submitted' | 'accepted' | 'failed';
+  // pending and delivered are steer's (data/steer.ts): offered to the running
+  // turn as a note and not taken yet, or taken by deliveredTo. A message
+  // the service had to run becomes submitted, then its turn.
+  state: 'sending' | 'submitted' | 'accepted' | 'failed' | 'pending' | 'delivered';
+  // The message's id (POST /api/v0/turns answers it), and its steer answer.
+  message?: string;
+  steer?: string;
+  deliveredTo?: string;
   ahead?: number;
   // When the service answered queued, on the steady local clock (steadyNow).
   queuedAt?: number;
@@ -394,6 +381,9 @@ export interface Pending {
   turn?: string;
   // Why it failed, in the API's words.
   error?: string;
+  // Refused because the session gives more room than its agent's mode
+  // (data/agentMode.ts): the agent, whose dialog the card links to.
+  modeAgent?: string;
   // What it was sent with: the agent it named, if any.
   agent?: string;
   // A turn only the record lists (another agent's, a delivered result, another
@@ -430,38 +420,29 @@ export const NEAR_BATCH_MS = 50;
 // person reaches it.
 const OLDER_PX = 1200;
 
-// Stop on a Waiting on row: asks once, says Stopping… until the row goes, and
-// shows a refusal in the API's words. The work ended first: the row goes on
-// the next read, so nothing more is said.
-const WaitStop: React.FC<{ onStop: () => Promise<'stopping' | 'not-running'> }> = ({ onStop }) => {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const stop = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      await onStop();
-    } catch (e) {
-      setBusy(false);
-      setErr((e as Error).message);
-    }
-  };
-  return (
-    <>
-      <Button kind="link" className="wait-stop" disabled={busy} onClick={stop}>
-        {busy ? 'Stopping…' : 'Stop'}
-      </Button>
-      {err && (
-        <Notice kind="error" inline>
-          {err}
-        </Notice>
-      )}
-    </>
-  );
-};
-
 // A queued message whose Cancel came after its turn started.
 export const TOO_LATE = 'It had already started, so it was not cancelled.';
+
+// A message that reached a running turn as a steer note: it stays a message,
+// with no turn of its own, and reads "delivered to turn X", a link to that
+// turn. A turn not held on screen is named by its id.
+const DeliveredFoot: React.FC<{ into: string; turns: Turn[]; onOpen: (t: Turn) => void }> = ({ into, turns, onOpen }) => {
+  const target = turns.find((t) => t.id === into);
+  return (
+    <div className="tb-foot">
+      <span className="tb-state ok">
+        {STATE.delivered} to{' '}
+        {target ? (
+          <Button kind="link" className="delivered-to" onClick={() => onOpen(target)}>
+            turn {target.turnNumber}
+          </Button>
+        ) : (
+          <code className="delivered-to">{into}</code>
+        )}
+      </span>
+    </div>
+  );
+};
 
 // One queued turn as the record lists it. prompt is read from the turn when
 // the list has none (it carries facts only).
@@ -664,6 +645,20 @@ const TurnBlock = React.memo(function TurnBlock({
           </>
         )}
 
+        {/* Messages that reached this turn as steer notes, each with its
+            sender and message id, as the record holds them. */}
+        {steerNotes(detail?.events ?? liveEvents).map((n) => (
+          <div key={n.message} className="m-steer" data-message={n.message}>
+            <div className="m-origin">
+              Steer from <b>{senderName(n.from, agents)}</b>
+              <span className="sep"> · </span>message <code>{n.message}</code>
+            </div>
+            <div className={`m-user${fromPerson(n.from) ? '' : ' from-agent'}`}>
+              <div className="bubble">{n.text}</div>
+            </div>
+          </div>
+        ))}
+
         {showLive && (
           <div className="m-live">
             {status ? (
@@ -766,6 +761,10 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   resumable,
   open,
   onSend,
+  onOpenAgent,
+  steers,
+  getMessage,
+  sessionOf,
   onStop,
   onCancelQueued,
   onNearTurns,
@@ -809,6 +808,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // service lists its reference.
   const folders = useFolders();
   const sessionFolder = folderLabel(session.folder, sessionFolderRef(session), folders);
+  const where = sessionWhere(modeOf(session), sessionFolder);
   const turnFolder = (t: Turn) => folderLabel(t.folder, t.folderRef, folders);
   const [draft, setDraft] = useState(savedDraft ?? '');
   useEffect(() => {
@@ -1135,7 +1135,17 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
       // whose request did get through is not left beside its turn. Its turn is
       // known by its key, or by the id the service answered with.
       const next = list.filter((p) =>
-        p.turn && ids.has(p.turn) ? false : keyed ? !listed.has(p.key) : p.state === 'failed' || turnCount <= p.turnsAtSend
+        // A delivered message is final and has no turn of its own: no listed
+        // turn is ever it, not even the id it would have taken.
+        p.state === 'delivered'
+          ? true
+          : p.turn && ids.has(p.turn)
+            ? false
+            : keyed
+              ? !listed.has(p.key)
+              : // One still offered to the working turn waits for its poll to say
+                // whether it was delivered or runs; a newer turn is not it.
+                p.state === 'failed' || p.state === 'pending' || turnCount <= p.turnsAtSend
       );
       return next.length === list.length ? list : next;
     });
@@ -1162,7 +1172,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   const lastEvents = lastTurn ? liveEventsOf(lastTurn) : undefined;
   const lastStatus = lastEvents && lastEvents.length > 0 ? liveStatus(lastEvents, now, lastTurn.agent) : undefined;
   const finishing =
-    pending.every((p) => p.state === 'failed') &&
+    pending.every((p) => p.state === 'failed' || p.state === 'delivered') &&
     turnAtWork(lastState) &&
     (lastStatus ? lastStatus.state !== 'starting' && lastStatus.state !== 'model' && lastStatus.state !== 'tools' && lastStatus.state !== 'agent' : !!(lastTurn?.detail?.agentResponse || lastTurn?.reply));
 
@@ -1214,7 +1224,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
 
   // A message sent while a turn runs is queued behind it, so a running turn
   // never blocks Send. Only a session the service cannot continue does.
-  const active = shownPending.filter((p) => p.state !== 'failed').length;
+  const active = shownPending.filter((p) => p.state !== 'failed' && p.state !== 'delivered').length;
   const turnRunning = active > 0 || turnAtWork(lastState) || !!open;
   const why = !turnRunning && !resumable ? cannotContinue(session.turnsList) : null;
   const canSend = !!onSend && why === null;
@@ -1224,8 +1234,9 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // "finishing…", unless a stop was already asked for.
   const lastStopping = !!lastTurn && turnAtWork(lastState) && !!stopping?.has(lastTurn.id);
   // While the last turn runs, an empty box shows Stop; typing turns it into
-  // Queue, which sends the message to wait behind the running turn.
-  const sendLabel = active > 0 || turnAtWork(lastState) ? 'Queue' : 'Send';
+  // Queue, which sends the message to wait behind the running turn, or Send
+  // where the message goes to that turn as a note (steer, below).
+  const busy = active > 0 || turnAtWork(lastState);
   const canStop = !!onStop && !!lastTurn?.agent && turnAtWork(lastState) && (lastStopping || !finishing);
   const showStop = canStop && draft.trim() === '';
 
@@ -1243,10 +1254,36 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // else its latest turn's, else the one a new session was started on. A
   // message names it only while the session has no turn yet; after that the
   // service runs every message on the session's agent.
-  const ownAgent = session.first_agent_id || currentAgent(session.turnsList) || defaultAgent || '';
-  const firstMessageAgent = currentAgent(session.turnsList) === '' ? defaultAgent || undefined : undefined;
+  // The breadcrumb's parts (data/breadcrumb.ts), walked once per change of
+  // the session or the list it is read from; never a request.
+  const crumbs = useMemo(
+    () => (sessionOf ? breadcrumb({ id: session.id, title: session.title, origin: session.origin }, sessionOf) : []),
+    [session.id, session.title, session.origin, sessionOf]
+  );
+  // The session's own agent, from its row (data/sessionAgent.ts). A message
+  // names the agent only while the session has none yet.
+  const own = sessionAgent(session, session.turnsList).id;
+  const ownAgent = own || defaultAgent || '';
+  const firstMessageAgent = own === '' ? defaultAgent || undefined : undefined;
   const ownSaved = agents?.find((a) => a.id === ownAgent);
   const nextName = ownSaved?.name;
+
+  // Steer (data/steer.ts): the service gives a message to the running turn
+  // as a note when that turn runs on the session's agent, and the cockpit
+  // sends as always. The button says which: Send when it steers, Queue when
+  // it will wait. A "!" line, a running command, or agy queues; agy says why.
+  const runningTurn = session.turnsList.find((t) => turnAtWork(t.state));
+  // The harness a message to this session runs on, to name it in a why line.
+  const ownHarness = ownSaved?.harness ?? runningTurn?.agent;
+  const steer = steerOf({
+    steers: !!steers,
+    running: runningTurn,
+    agent: ownAgent,
+    command: bangLine(draft) !== null,
+    text: draft,
+  });
+  const sendLabel = busy && !steer.steer ? 'Queue' : 'Send';
+  const noSteer = draft.trim() !== '' ? steer.why : undefined;
 
   // Sends one message. A failed one stays on screen with the API's words
   // and Edit, which puts it back in the box to send anew, so no prompt is
@@ -1281,10 +1318,16 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     const set = (patch: Partial<Pending>) => setPending((list) => list.map((x) => (x.key === p.key ? { ...x, ...patch } : x)));
     try {
       const started = await onSend!(line ?? p.prompt, p.agent, p.key);
-      if (started && started.state === 'submitted') set({ state: 'submitted', ahead: started.ahead, turn: started.turn, queuedAt: steadyNow() });
+      const sent = started ? started.sent : undefined;
+      if (started && sent?.pending) set({ state: 'pending', turn: started.turn, message: sent.message, steer: sent.steer });
+      else if (started && started.state === 'submitted') set({ state: 'submitted', ahead: started.ahead, turn: started.turn, queuedAt: steadyNow(), message: sent?.message, steer: sent?.steer });
       else set({ state: 'accepted', turn: started ? started.turn : undefined });
     } catch (err) {
-      set({ state: 'failed', error: refusalText((err as Error).message, p.agent ?? ownAgent, nextName) });
+      set({
+        state: 'failed',
+        error: refusalText((err as Error).message, p.agent ?? ownAgent, nextName),
+        ...(modeRefused(err, modeOf(session), ownSaved) ? { modeAgent: ownAgent } : {}),
+      });
     }
   };
   // A refused message leaves the screen when it is dismissed.
@@ -1354,6 +1397,40 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     };
   }, [waiting, queuedTurn, sessionId]);
 
+  // A message offered to the running turn as a note (steer): read where it
+  // stands until it is delivered or has to run. Delivered: it stays a message
+  // that names the turn that got it. Ran: it waits as any queued message,
+  // and gives way to its turn once the list has it.
+  const offered = pending.filter((p) => p.state === 'pending' && p.message).map((p) => p.message!).join(',');
+  useEffect(() => {
+    if (!getMessage || offered === '') return;
+    let active = true;
+    const check = async () => {
+      for (const message of offered.split(',')) {
+        try {
+          const m = await getMessage(sessionId, message);
+          if (!active || !m || m.state === 'pending') continue;
+          setPending((list) =>
+            list.map((x) =>
+              x.message !== message || x.state !== 'pending'
+                ? x
+                : m.state === 'delivered'
+                  ? { ...x, state: 'delivered', deliveredTo: m.deliveredTo }
+                  : { ...x, state: 'submitted', turn: m.turn ?? x.turn, queuedAt: steadyNow() }
+            )
+          );
+        } catch {
+          // A read that fails is tried again on the next tick.
+        }
+      }
+    };
+    const id = setInterval(check, QUEUED_POLL_MS);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [offered, getMessage, sessionId]);
+
   // The turns on screen or within NEAR_PX of it, told as the chat scrolls.
   // A browser without IntersectionObserver is told every turn.
   const nearRef = useRef(onNearTurns);
@@ -1396,18 +1473,36 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     };
   }, [turnIdList, session.id]);
 
+  // A delivered message's link: opens the turn that took it, and brings it
+  // into view.
+  const openTurn = (t: Turn) => {
+    selectTurn(t);
+    turnEls.current.get(t.id)?.scrollIntoView?.({ block: 'start' });
+  };
+
   // One message not yet a turn. A refused one carries the service's words,
   // Edit (back to the box) and Dismiss.
   const pendingRow = (p: Pending) => (
-    <div key={p.key} className={`tb pending${p.state === 'submitted' ? ' queued' : ''}${p.state === 'failed' ? ' failed' : ''}`} data-key={p.key}>
+    <div
+      key={p.key}
+      className={`tb pending${p.state === 'submitted' ? ' queued' : ''}${p.state === 'failed' ? ' failed' : ''}${p.state === 'delivered' ? ' delivered' : ''}`}
+      data-key={p.key}
+    >
       <div className="m-user">
         <div className="bubble prog">{p.prompt || (p.fromRecord ? '…' : '')}</div>
       </div>
-      {p.state === 'failed' ? (
+      {p.state === 'delivered' && p.deliveredTo ? (
+        <DeliveredFoot into={p.deliveredTo} turns={session.turnsList} onOpen={openTurn} />
+      ) : p.state === 'failed' ? (
         <div className="tb-foot">
           <Notice kind="error" inline>
             {p.error}
           </Notice>
+          {p.modeAgent && onOpenAgent && agents?.some((a) => a.id === p.modeAgent) && (
+            <Button kind="link" className="pend-agent" onClick={() => onOpenAgent(agents.find((a) => a.id === p.modeAgent)!)}>
+              Open {agentNameOf(p.modeAgent, agents)}
+            </Button>
+          )}
           <Button kind="link" className="pend-back" onClick={() => takeBack(p)}>
             Edit
           </Button>
@@ -1420,6 +1515,10 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
           <span className="tb-state">
             {p.state === 'sending'
               ? STATE.sending
+              : p.state === 'pending'
+                ? 'sent to the running turn'
+              : p.state === 'submitted' && notSteeredLine(p.steer, ownHarness)
+                ? `${STATE.submitted} · ${notSteeredLine(p.steer, ownHarness)}`
               : p.state === 'submitted'
                 ? p.ahead
                   ? `${STATE.submitted} · runs after ${p.ahead === 1 ? 'the working turn' : `${p.ahead} turns`}`
@@ -1455,33 +1554,12 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // Each "!" command goes after the turn that started before it.
   const placed = commandsAfter(session.turnsList, commands ?? []);
 
-  // One line per piece of asked work, in the Waiting on list above the
-  // message box: queued, then running, gone when it ends.
-  // "review" only when the asking turn's tool call was review_turn.
-  const askerRunning = session.turnsList.some((t) => turnAtWork(t.state));
-  // One row per session, whoever asked for its turns (the person, AgentBus
-  // delivering a result, another agent), in the queue's own order.
-  const waitingRows = waitingSessions(asked ?? []).map((g) => {
-    const w = g.head;
-    const by = w.by ? session.turnsList.find((t) => t.id === w.by) : undefined;
-    const events = by ? by.detail?.events ?? (live?.turn === by.id ? live.events : undefined) : undefined;
-    const waited = w.state === 'submitted' ? queuedWaitMs(w.id) : undefined;
-    // A command (a turn of the shell agent) reads as a command does: its state
-    // and how long it has run, with no agent to name.
-    if (askedType(w) === 'command') {
-      const verb = programOf(w.title ?? '').verb;
-      return { g, line: w.state === 'working' ? `${verb}${w.sinceMs !== undefined ? ` · ${formatElapsed(now - w.sinceMs)}` : ''}` : STATE.submitted };
-    }
-    const doing = askedDoing(w, !!w.review || askedReview(events, w.id), askerRunning, now, waited);
-    // The whole subtree it waits on: "waiting on Reviewer (Codex), running".
-    if (!w.below?.length) return { g, line: doing };
-    const below = (
-      <>
-        waiting on <WaitTreeLine nodes={w.below} agents={agents} />
-      </>
-    );
-    return { g, line: w.state === 'waiting' ? below : <>{doing} · {below}</> };
-  });
+  // Everything this session waits on, as status rows (data/statusRow.ts,
+  // components/StatusRow.tsx): one row per asked session, whoever asked for
+  // its turns (the person, AgentBus delivering a result, another agent), in
+  // the queue's own order. Its turns, the threads it waits on in turn and its
+  // commands are child rows under it.
+  const waitingRows = waitingSessions(asked ?? []);
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   const toggleRow = (id: string) => setOpenRows((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
 
@@ -1492,29 +1570,48 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   const waitingCommands = [...(agentCommands ?? []), ...(waitedCommands ?? [])].filter((c, i, all) => !commandEnded(c) && !askedTurns.has(c.id) && all.findIndex((x) => x.id === c.id) === i);
   // A command shows under the session it belongs to when that session has a
   // row; otherwise it is a row of its own.
-  const rowSessions = new Set(waitingRows.filter(({ g }) => askedType(g.head) !== 'command').map(({ g }) => g.id));
+  const rowSessions = new Set(waitingRows.filter((g) => askedType(g.head) !== 'command').map((g) => g.id));
   const commandsOf = (id: string) => waitingCommands.filter((c) => c.session === id);
   const ownCommands = waitingCommands.filter((c) => !rowSessions.has(c.session));
-  const commandRow = (c: ApiCommand) => (
-    <div key={c.id} className="wait-row" data-type="command" data-command={c.id} data-state={c.state}>
-      <span className="chip wait-type">agent</span>
-      <div className="m-live wait-text" role="status">
-        <span className={`live-line ${c.state === 'working' ? 'run' : 'dim'}`}>
-          {c.state === 'working' ? <i className="spin run-spin" aria-hidden /> : null}
-          <span className="live-text">
-            <span className="asked-agent wait-cmd" title={c.line}>
-              {programOf(c.line).name}
-            </span>
-            <span className="sep"> · </span>
-            <span className="asked-line">
-              {c.state === 'working' ? `${programOf(c.line).verb} · ${formatElapsed(now - Date.parse(c.created))}` : STATE.submitted}
-            </span>
-          </span>
-        </span>
-      </div>
-      {onStopCommand && <WaitStop onStop={() => onStopCommand(c.id)} />}
-    </div>
+  const since = (ms: number | undefined) => (ms !== undefined && !isNaN(ms) ? formatElapsed(now - ms) : undefined);
+  // A session's title as a row's title: a link that opens it, when it can.
+  const rowTitle = (id: string, title: string | undefined, link: boolean) =>
+    !title ? undefined : link && onOpenSession ? (
+      <OpenSessionLink session={id} onOpen={onOpenSession}>
+        {shortTitle(title)}
+      </OpenSessionLink>
+    ) : (
+      shortTitle(title)
+    );
+  const commandRow = (c: ApiCommand, child?: boolean) => (
+    <StatusRow
+      key={c.id}
+      child={child}
+      who={rowWho({ harness: SHELL_HARNESS })}
+      look={stateLook(c.state)}
+      title={shortTitle(c.line)}
+      titleText={c.line}
+      time={turnState(c.state) === 'working' ? since(Date.parse(c.created)) : undefined}
+      onStop={onStopCommand ? () => onStopCommand(c.id) : undefined}
+      stopKey={c.id}
+      data={{ type: 'command', command: c.id, state: c.state }}
+    />
   );
+  // The threads a row waits on in turn, each a child row, a deeper one right
+  // after the thread that asked for it. None names a turn, so none has Stop.
+  const treeRows = (nodes: WaitNode[]): React.ReactNode[] =>
+    nodes.flatMap((n) => [
+      <StatusRow
+        key={`tree-${n.id}`}
+        child
+        who={rowWho({ agent: n.agent, harness: n.harness }, agents)}
+        look={stateLook(rowState(n.doing, n.turnState), n.doing === 'waiting' ? n.below.length : 0)}
+        title={rowTitle(n.id, n.title, true)}
+        titleText={n.title}
+        data={{ type: 'tree', session: n.id, state: n.doing }}
+      />,
+      ...treeRows(n.below),
+    ]);
 
   // The chat is prompts and replies, under one header line per turn. A turn's
   // calls and how it continued are in the panel, so opening a turn never
@@ -1533,6 +1630,19 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
           />
         ) : (
           <>
+            {/* Where the session sits in the tree of asks: each asker up to a
+                session nobody asked, a link, then this session's title. */}
+            {onOpenSession &&
+              crumbs.slice(0, -1).map((c) => (
+                <React.Fragment key={c.id}>
+                  <OpenSessionLink session={c.id} onOpen={onOpenSession}>
+                    {c.label}
+                  </OpenSessionLink>
+                  <span className="sep" aria-hidden>
+                    ›
+                  </span>
+                </React.Fragment>
+              ))}
             <div
               className={`colhead-title ${onRename ? 'c-title-edit' : ''}`}
               title={onRename ? 'Rename' : undefined}
@@ -1540,9 +1650,10 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             >
               {session.title}
             </div>
-            {/* The same status slot as the list card: Sandbox shield, a lock
-                when archived, and the latest turn's state as an icon. */}
-            <SessionStatus mode={modeOf(session)} lock={archived ? 'Archived' : null} state={state} />
+            {/* The same status slot as the list card, less the mode, which the
+                label after the agent says: a lock when archived, and the
+                latest turn's state as an icon. */}
+            <SessionStatus lock={archived ? 'Archived' : null} state={state} />
             {/* The session's one agent, and for a thread another agent asked
                 for, a link to the thread that asked. */}
             {ownAgent !== '' && (
@@ -1551,7 +1662,14 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                 {agentNameOf(ownAgent, agents)}
               </span>
             )}
-            {session.origin?.kind === 'asked' && session.origin.session && onOpenSession && (
+            {/* Where the session runs, as a fact: its folder, or the kind of
+                copy. A label, not a control: the agent's mode decides it. */}
+            {where && (
+              <span className="c-agent c-where" title={where.tip}>
+                {where.text}
+              </span>
+            )}
+            {session.origin?.kind === 'asked' && session.origin.session && onOpenSession && crumbs.length === 0 && (
               <OpenSessionLink session={session.origin.session} onOpen={onOpenSession}>
                 Asked by another {SESSION}
               </OpenSessionLink>
@@ -1707,118 +1825,54 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
           // work ends; the result shows where it always did.
           <div className="waiting-on" role="group" aria-label="Waiting on">
             <div className="sub-h first">Waiting on</div>
-            {waitingRows.map(({ g, line }) => {
+            {waitingRows.map((g) => {
               const w = g.head;
-              const type = askedType(w);
-              if (type === 'command') {
-                // A command's own session holds one turn: a row of its own.
-                return (
-                  <div key={w.turn ?? w.id} className="wait-row" data-type="command" data-state={w.state}>
-                    <span className="chip wait-type">agent</span>
-                    <div className="m-live m-asked" role="status" data-asked={w.id} data-state={w.state}>
-                      <span className={`live-line ${w.state === 'working' ? 'run' : 'dim'}`}>
-                        {w.state === 'working' ? <i className="spin run-spin" aria-hidden /> : null}
-                        <span className="live-text">
-                          {w.title && (
-                            <>
-                              <span className="asked-agent wait-cmd" title={w.title}>
-                                {programOf(w.title).name}
-                              </span>
-                              <span className="sep"> · </span>
-                            </>
-                          )}
-                          <span className="asked-line">{line}</span>
-                        </span>
-                      </span>
-                    </div>
-                    {w.turn && onStopAsked && <WaitStop onStop={() => onStopAsked(w.turn!)} />}
-                  </div>
-                );
-              }
-              // One row for the session: its title, the agent, what it is doing
-              // now and for how long, how many turns wait behind it, and Stop
-              // for the turn that runs (else the first in line). A click opens
-              // its turns in queue order.
+              const who = rowWho({ agent: w.agent, harness: w.harness }, agents);
+              // A row whose own turn is done waits on the threads below it.
+              const waitingOn = w.state === 'waiting' ? w.below?.length ?? 0 : 0;
+              const many = g.turns.length > 1;
               const open = openRows.has(g.id);
-              const stopTurn = w.turn;
-              const turnLine = (t: AskedWork) =>
-                t.state === 'working'
-                  ? `${STATE.working}${t.sinceMs !== undefined ? ` · ${formatElapsed(now - t.sinceMs)}` : ''}`
-                  : `${STATE.submitted} · ${t.ahead ? `runs after ${t.ahead === 1 ? 'the working turn' : `${t.ahead} turns`}` : 'waiting to start'}`;
               return (
                 <div key={g.id} className="wait-group" data-session={g.id}>
-                  <div className="wait-row" data-type="agent" data-state={w.state}>
-                    <span className="chip wait-type">agent</span>
-                    <div
-                      className={`m-live m-asked${g.turns.length > 1 ? ' expandable' : ''}`}
-                      role="status"
-                      data-asked={g.id}
-                      data-state={w.state}
-                      onClick={(e) => {
-                        if (g.turns.length > 1 && !(e.target as HTMLElement).closest('a,button')) toggleRow(g.id);
-                      }}
-                    >
-                      <span className={`live-line ${w.state === 'working' ? 'run' : 'dim'}`}>
-                        {w.state === 'working' ? <i className="spin run-spin" aria-hidden /> : null}
-                        <span className="live-text">
-                          {w.title && (
-                            <>
-                              <span className="asked-title" title={w.title}>
-                                {shortTitle(w.title)}
-                              </span>
-                              <span className="sep"> · </span>
-                            </>
-                          )}
-                          <span className="asked-agent">{agentNameOf(w.agent, agents)}</span>
-                          {w.turnState && <TurnStateIcon state={w.turnState} />}
-                          <span className="sep"> · </span>
-                          <span className="asked-line">
-                            {w.state !== 'submitted' && onOpenSession ? (
-                              <OpenSessionLink session={g.id} onOpen={onOpenSession}>
-                                {line}
-                              </OpenSessionLink>
-                            ) : (
-                              line
-                            )}
-                          </span>
-                          {g.waiting > 0 && (
-                            <>
-                              <span className="sep"> · </span>
-                              <span className="asked-waiting">{g.waiting} waiting</span>
-                            </>
-                          )}
-                        </span>
-                      </span>
-                    </div>
-                    {g.turns.length > 1 && (
-                      <button type="button" className="icon-btn wait-more" aria-expanded={open} aria-label={open ? 'Hide its turns' : 'Show its turns'} onClick={() => toggleRow(g.id)}>
-                        {open ? <DownIcon /> : <ChevIcon />}
-                      </button>
-                    )}
-                    {stopTurn && onStopAsked && <WaitStop onStop={() => onStopAsked(stopTurn)} />}
-                  </div>
-                  {open && (
-                    <div className="wait-turns">
-                      {g.turns.map((t) => (
-                        <div key={t.turn ?? t.id} className="wait-turn" data-turn={t.turn} data-state={t.state}>
-                          <span className="wait-turn-n">{t.number ? `Turn ${t.number}` : 'Turn'}</span>
-                          <span className="sep"> · </span>
-                          <span>{turnLine(t)}</span>
-                          {t.delivered && (
-                            <>
-                              <span className="sep"> · </span>
-                              <span>AgentBus result</span>
-                            </>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {commandsOf(g.id).map(commandRow)}
+                  <StatusRow
+                    who={who}
+                    look={stateLook(rowState(w.state, w.turnState), waitingOn)}
+                    title={rowTitle(g.id, w.title, who.kind === 'agent' && w.state !== 'submitted')}
+                    titleText={w.title}
+                    time={w.state === 'working' ? since(w.sinceMs) : undefined}
+                    // A click opens its turns in queue order, as child rows.
+                    onClick={many ? (e) => !(e.target as HTMLElement).closest('a,button') && toggleRow(g.id) : undefined}
+                    extra={
+                      many ? (
+                        <button type="button" className="icon-btn wait-more" aria-expanded={open} aria-label={open ? 'Hide its turns' : 'Show its turns'} onClick={() => toggleRow(g.id)}>
+                          {open ? <DownIcon /> : <ChevIcon />}
+                        </button>
+                      ) : undefined
+                    }
+                    onStop={w.turn && onStopAsked ? () => onStopAsked(w.turn!) : undefined}
+                    stopKey={w.turn}
+                    data={{ type: who.kind, asked: g.id, state: w.state }}
+                  />
+                  {open &&
+                    g.turns.map((t) => (
+                      <StatusRow
+                        key={t.turn ?? t.id}
+                        child
+                        who={who}
+                        look={stateLook(rowState(t.state, t.turnState))}
+                        title={t.number ? `Turn ${t.number}` : 'Turn'}
+                        time={t.state === 'working' ? since(t.sinceMs) : undefined}
+                        onStop={t.turn && onStopAsked ? () => onStopAsked(t.turn!) : undefined}
+                        stopKey={t.turn}
+                        data={{ type: 'turn', turn: t.turn, state: t.state }}
+                      />
+                    ))}
+                  {treeRows(w.below ?? [])}
+                  {commandsOf(g.id).map((c) => commandRow(c, true))}
                 </div>
               );
             })}
-            {ownCommands.map(commandRow)}
+            {ownCommands.map((c) => commandRow(c))}
           </div>
         )}
         {approvals}
@@ -1875,9 +1929,9 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             )}
           </div>
         </form>
-        {onSend && why && (
+        {onSend && (why || noSteer) && (
           <div className="reply-foot">
-            <span className="reply-why">{why}</span>
+            <span className="reply-why">{why ?? noSteer}</span>
           </div>
         )}
         {sendError && <Notice kind="error">{sendError}</Notice>}

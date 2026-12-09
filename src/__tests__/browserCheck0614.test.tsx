@@ -86,7 +86,7 @@ describe('1. the status is an icon, the word only in its tooltip', () => {
     for (const w of WORDS) expect(head).not.toContain(w);
   });
 
-  it('in Waiting on: each thread has its turn’s state as an icon, with no state word beside it', async () => {
+  it('in Waiting on (0.6.15): each thread is a row with its state as a word in its colour, and no icon', async () => {
     // Chief asked Builder, whose turn waits for approval; Builder asked
     // Reviewer, whose turn is working.
     const sessions = [
@@ -102,18 +102,19 @@ describe('1. the status is an icon, the word only in its tooltip', () => {
     const r = await render(
       <ConvoColumn session={session({ id: 'chief', first_agent_id: undefined })} selectedTurn={null} onSelectTurn={() => {}} agents={AGENTS} asked={asked} />
     );
-    const line = r.container.querySelector('.waiting-on .m-asked')!;
-    // Builder's row, and Reviewer under it in the tree, each with its icon.
-    expect([...line.querySelectorAll('.turn-state')].map((x) => x.getAttribute('title'))).toEqual(['waiting for approval', 'working']);
-    expect(r.container.querySelector('.waiting-on')!.textContent).not.toContain('waiting for approval');
+    const rows = [...r.container.querySelectorAll('.waiting-on .status-row')];
+    // Builder's row, and Reviewer under it as a child row: each state a word in its colour.
+    expect(rows.map((x) => x.querySelector('.row-state')!.textContent)).toEqual(['waiting for approval', 'working']);
+    expect(rows.map((x) => x.getAttribute('data-look'))).toEqual(['warn', 'run']);
+    expect(r.container.querySelector('.waiting-on .turn-state')).toBeNull();
   });
 });
 
-describe('2. sessions another session asked for stay out of the list', () => {
+describe('2. a command another session ran stays out of the list; an asked agent is listed (0.6.15)', () => {
   const started = (session: string, turn: string, agent: string, harness: string, origin?: unknown) =>
     ev({ session, kind: 'turn.started', turn, text: `do ${session}`, agent: harness, agent_id: agent, folder: '/w', ...(origin ? { origin } : {}) });
 
-  it('lists neither an asked agent nor a command, and the agent filter stays', async () => {
+  it('lists an asked agent but not a command, and the agent filter stays', async () => {
     const lr = liveReplay(
       [
         started('p', 'T1', 'ag_builder', 'claude'),
@@ -127,20 +128,20 @@ describe('2. sessions another session asked for stay out of the list', () => {
     const r = await render(<App dataSource={lr.source} />);
     const listed = () => Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
     await until(() => listed().includes('p') && listed().includes('q'), 'the person’s sessions listed');
-    expect(listed()).not.toContain('c');
+    await until(() => listed().includes('c'), 'the asked agent session listed');
     expect(listed()).not.toContain('cmd');
-    // The filter by agent: only the reviewer's own session, not the one asked of it.
+    // The filter by agent: the reviewer's sessions, its own and the one asked of it.
     await choose(r.container.querySelector('#sessions')!, 'list_agent', 'ag_reviewer');
     await until(() => !listed().includes('p'), 'only the reviewer’s sessions');
-    expect(listed()).toEqual(['q']);
+    expect([...listed()].sort()).toEqual(['c', 'q']);
     await choose(r.container.querySelector('#sessions')!, 'list_agent', '');
     await until(() => listed().includes('p'), 'every agent again');
     // The default session is one the person started, never an asked one.
     expect(['p', 'q']).toContain(shownSession(r.container));
-    // A new turn of the asked session does not bring it into the list.
+    // A new turn of the asked session keeps it in the list, once.
     await act(async () => lr.push(ev({ session: 'c', kind: 'turn.started', turn: 'C2', text: 'again', agent: 'codex', agent_id: 'ag_reviewer', folder: '/w', origin: { kind: 'asked', session: 'p', turn: 'T1' } })));
     await flush();
-    expect(listed()).not.toContain('c');
+    expect(listed().filter((x) => x === 'c')).toEqual(['c']);
     r.unmount();
   });
 });
@@ -190,7 +191,7 @@ describe('3. an agent has a Description', () => {
     const r = await render(<AgentsDialog loadHarnesses={async () => HARNESSES} createAgent={createAgent} updateAgent={vi.fn()} onClose={() => {}} />);
     await flush();
     const fields = [...r.container.querySelectorAll('form.agent-form label > span:first-child')].map((x) => x.textContent);
-    expect(fields.indexOf('Description')).toBe(fields.indexOf('Name') + 1);
+    expect(fields.indexOf('Description (optional)')).toBe(fields.indexOf('Name') + 1);
     await setValue(r.container.querySelector('input[name="description"]')!, '  Reviews backend changes  ');
     await save(r.container);
     expect(createAgent).toHaveBeenCalledTimes(1);

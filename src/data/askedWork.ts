@@ -7,9 +7,9 @@
 import { CockpitEvent, SessionSummary } from '../types';
 import { ApiOn, ApiTurn } from './jobs';
 import { pairToolCalls } from './turns';
-import { formatElapsed, RUNNER_WAIT_MS, steadyNow } from './liveStatus';
-import { stateWordOf, turnAtWork, TurnState } from './turnState';
-import { STATE } from '../words';
+import { steadyNow } from './liveStatus';
+import { sessionAgent } from './sessionAgent';
+import { turnAtWork, TurnState } from './turnState';
 
 // One thread under asked work, in the tree of asks below it: the thread its
 // agent asked in turn, and so on down. doing is what it does now: running,
@@ -19,6 +19,8 @@ export interface WaitNode {
   id: string;
   agent?: string;
   harness?: string;
+  // The asked session's title, from the sessions list.
+  title?: string;
   doing: 'working' | 'submitted' | 'waiting';
   turnState?: TurnState;
   below: WaitNode[];
@@ -43,34 +45,21 @@ export function waitTree(
     const running = turns.find((t) => turnAtWork(t.state));
     const queued = turns.find((t) => t.state === 'submitted');
     const below = waitTree(sessions, s.id, turnsOf, seen);
+    const own = sessionAgent(s, turns);
     if (!running && !queued && !s.open && below.length === 0) continue;
     const doing = running || s.open ? 'working' : queued ? 'submitted' : 'waiting';
     const st = (running ?? queued)?.state ?? s.state;
     out.push({
       id: s.id,
-      agent: s.first_agent_id ?? (running ?? queued ?? turns[0])?.agent_id ?? s.agent,
-      harness: (running ?? queued ?? turns[0])?.agent ?? s.first_agent ?? s.agent,
+      ...(s.title ? { title: s.title } : {}),
+      agent: own.id || undefined,
+      harness: own.harness || undefined,
       doing,
       ...(st ? { turnState: st } : {}),
       below,
     });
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
-}
-
-// What a thread in the tree does, in the turn state words: working,
-// submitted, or waiting.
-export function doingWord(d: WaitNode['doing']): string {
-  return d === 'working' ? STATE.working : d === 'submitted' ? STATE.submitted : STATE.waiting;
-}
-
-// The subtree as words, each thread named by name(): "Reviewer (Codex),
-// working", or deeper, "Builder, waiting on Reviewer (Codex), working".
-// Threads side by side are joined with "; ".
-export function waitTreeLine(nodes: WaitNode[], name: (n: WaitNode) => string): string {
-  return nodes
-    .map((n) => `${name(n)}, ${n.doing === 'waiting' && n.below.length > 0 ? `waiting on ${waitTreeLine(n.below, name)}` : doingWord(n.doing)}`)
-    .join('; ');
 }
 
 export interface AskedWork {
@@ -160,14 +149,15 @@ export function askedWork(
     const turns = turnsOf?.(s.id) ?? [];
     const running = turns.find((t) => turnAtWork(t.state));
     const queued = turns.find((t) => t.state === 'submitted');
+    const own = sessionAgent(s, turns);
     const st = (running ?? queued)?.state ?? s.state;
     const base = {
       id: s.id,
-      agent: s.first_agent_id ?? running?.agent_id ?? turns[0]?.agent_id ?? s.agent,
+      agent: own.id || undefined,
       by: s.origin.turn,
       title: s.title || undefined,
       turn: (running ?? queued)?.id,
-      harness: (running ?? queued ?? turns[0])?.agent ?? s.agent,
+      harness: own.harness || undefined,
       ...(st ? { turnState: st } : {}),
     };
     const below = waitTree(sessions, s.id, turnsOf, new Set([session, s.id]));
@@ -285,29 +275,6 @@ export function queuedWaitMs(id: string, at = steadyNow()): number {
   return at - since;
 }
 
-// The status line for one piece of asked work, in plain words:
-// "Codex review submitted · starts when this turn ends",
-// "Codex is reviewing · 2m 5s", "Codex is working on it · 40s".
-// Queued behind nothing, it waits like a sent message: "Waiting for Codex"
-// until it has been queued RUNNER_WAIT_MS (waitedMs), then "Codex submitted ·
-// waiting for a runner". With no waitedMs it names the runner at once.
-export function askedLine(w: AskedWork, name: string, review: boolean, askerRunning: boolean, now: number, waitedMs?: number): string {
-  if (w.state === 'waiting') return `${name} is waiting`;
-  if (w.state === 'submitted') {
-    if (askerRunning) return `${name}${review ? ' review' : ''} submitted · starts when this turn ends`;
-    // Behind its own session's earlier turns: says which, from the turn list.
-    if (w.ahead) {
-      const b = w.behind;
-      const which = b ? `behind ${b.number ? `turn ${b.number}` : 'its earlier turn'}, ${stateWordOf(b.state)}` : `behind ${w.ahead === 1 ? '1 earlier turn' : `${w.ahead} earlier turns`}`;
-      return `${name}${review ? ' review' : ''} submitted · ${which}`;
-    }
-    if (waitedMs !== undefined && waitedMs < RUNNER_WAIT_MS) return review ? `Waiting for the ${name} review` : `Waiting for ${name}`;
-    return `${name}${review ? ' review' : ''} submitted · waiting for a runner`;
-  }
-  const what = `${name} ${review ? 'is reviewing' : 'is working on it'}`;
-  return w.sinceMs !== undefined ? `${what} · ${formatElapsed(now - w.sinceMs)}` : what;
-}
-
 // The harness of the no-model agent that runs a command.
 export const SHELL_HARNESS = 'shell';
 
@@ -335,22 +302,4 @@ export function waitingSessions(asked: AskedWork[]): WaitingSession[] {
     const head = turns.find((t) => t.state === 'working') ?? turns[0];
     return { id, head, turns, waiting: turns.length - 1 };
   });
-}
-
-// What a waited-on session is doing, without naming the agent (the row names
-// it): "working 18m 3s", "reviewing 2m", "submitted · behind turn 2, working".
-export function askedDoing(w: AskedWork, review: boolean, askerRunning: boolean, now: number, waitedMs?: number): string {
-  if (w.state === 'waiting') return 'waiting';
-  if (w.state === 'working') {
-    const what = review ? 'reviewing' : 'working';
-    return w.sinceMs !== undefined ? `${what} ${formatElapsed(now - w.sinceMs)}` : what;
-  }
-  const q = review ? 'review submitted' : STATE.submitted;
-  if (askerRunning) return `${q} · starts when this turn ends`;
-  if (w.ahead) {
-    const b = w.behind;
-    return `${q} · ${b ? `behind ${b.number ? `turn ${b.number}` : 'its earlier turn'}, ${stateWordOf(b.state)}` : `behind ${w.ahead === 1 ? '1 earlier turn' : `${w.ahead} earlier turns`}`}`;
-  }
-  if (waitedMs !== undefined && waitedMs < RUNNER_WAIT_MS) return review ? 'waiting to start the review' : 'waiting to start';
-  return `${q} · waiting for a runner`;
 }
