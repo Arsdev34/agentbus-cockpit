@@ -59,12 +59,13 @@ describe('The agent form and the list of models', () => {
     );
     await flush();
     expect(loadModels).toHaveBeenCalledWith('claude', 'subscription', false);
-    expect(container.querySelector('.ad-models')?.textContent).toContain("3 models");
+    // The default is said once, in the placeholder; the line under the list says no count.
+    expect(container.querySelector('.ad-models')?.textContent).not.toMatch(/models|default/);
     expect(container.querySelector('.ad-models-refresh')).toBeNull();
     await click(container.querySelector('[data-harness="codex"]'));
     await flush();
     expect(loadModels).toHaveBeenLastCalledWith('codex', 'subscription', false);
-    expect(container.querySelector('.ad-models')?.textContent).toContain("2 models");
+    expect(container.querySelector('.ad-models')?.textContent).not.toMatch(/models|default/);
     const input = container.querySelector('input[name="model"]') as HTMLInputElement;
     expect(input.value).toBe('');
     await focus(input);
@@ -88,7 +89,8 @@ describe('The agent form and the list of models', () => {
     );
     await flush();
     expect(container.querySelector('.ad-models')?.textContent).toContain("No list of Codex's models yet.");
-    expect(container.textContent).toContain("Empty uses Codex's default.");
+    expect((container.querySelector('input[name="model"]') as HTMLInputElement).placeholder).toBe("Codex's default");
+    expect(container.textContent).not.toMatch(/default/i);
     expect(container.querySelector('.ad-models')?.textContent).not.toContain('Type a model id');
     const input = container.querySelector('input[name="model"]') as HTMLInputElement;
     await act(async () => {
@@ -141,11 +143,12 @@ describe('The agent form choices', () => {
     await click(container.querySelector('[data-harness="codex"]'));
     await flush();
     expect(on('harness')).toEqual(['codex']);
-    const fields = [...container.querySelectorAll('.ad-set > :is(label, .nd-field)')].filter((f) => f.querySelector('.nd-seg'));
+    const fields = [...container.querySelectorAll('.ad-set :is(label, .nd-field)')].filter((f) => f.querySelector('.nd-seg'));
     expect(fields.length).toBeGreaterThan(1);
     for (const f of fields) {
       await click(f.querySelector(':scope > span'));
-      await click(f.querySelector('.nd-note'));
+      const note = f.querySelector('.nd-note');
+      if (note) await click(note);
     }
     expect(on('harness')).toEqual(['codex']);
     // Access: with the second option chosen, its heading and note keep it.
@@ -155,7 +158,8 @@ describe('The agent form choices', () => {
     await flush();
     for (const f of fields) {
       await click(f.querySelector(':scope > span'));
-      await click(f.querySelector('.nd-note'));
+      const note = f.querySelector('.nd-note');
+      if (note) await click(note);
     }
     expect(on('access')).toEqual(['openrouter']);
     // A <label> around the options would name the first one by its whole text.

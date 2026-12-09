@@ -1,17 +1,19 @@
 // The cockpit's pages, each at its own address: the cockpit at /, the apps
-// at /apps, the machines at /machines and the settings at /settings, each
+// at /apps, the machines at /machines, the map of every session and what it
+// asked at /map, and the settings at /settings, each
 // settings tab at its own hash (/settings#keys). A page is the path, so Back,
 // reload and a bookmark all work; vite serves index.html for each. The old
 // addresses /runners and /settings#machines open /machines.
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 
-export type Page = 'cockpit' | 'apps' | 'machines' | 'settings';
+export type Page = 'cockpit' | 'apps' | 'machines' | 'settings' | 'map';
 
 export const PAGE_PATHS: Record<Page, string> = {
   cockpit: '/',
   apps: '/apps',
   machines: '/machines',
   settings: '/settings',
+  map: '/map',
 };
 
 // The Settings tabs, in order; each is its own address, /settings#<tab>.
@@ -32,6 +34,7 @@ export function pageOf(path: string): Page {
   if (p === '/apps') return 'apps';
   if (p === '/machines' || p === '/runners') return 'machines';
   if (p === '/settings') return 'settings';
+  if (p === '/map') return 'map';
   return 'cockpit';
 }
 

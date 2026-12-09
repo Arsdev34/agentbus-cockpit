@@ -35,15 +35,15 @@ const dialog = (p: { edit?: SavedAgent; takesMode?: boolean; createAgent?: (f: A
     />
   );
 const labels = () =>
-  Array.from(document.querySelectorAll('.agent-form .ad-set > .nd-field > span:first-child, .agent-form .ad-set > label > span:first-child')).map((s) => s.textContent);
+  Array.from(document.querySelectorAll('.agent-form .ad-set :is(.nd-field, label) > span:first-child')).map((s) => s.textContent);
 const picked = () => document.querySelector('.agent-form [data-mode][aria-checked="true"]')?.getAttribute('data-mode');
 
-describe('the agent dialog’s Where it runs', () => {
+describe('the agent dialog’s Mode', () => {
   it('sits after Description and before Harness, with no (optional) mark; Copy for a new agent', async () => {
     for (const edit of [undefined, AGENT]) {
       const r = await dialog({ edit });
       await flush();
-      expect(labels()).toEqual(['Name', 'Description (optional)', 'Where it runs', 'Harness', 'Access', 'Model (optional)']);
+      expect(labels()).toEqual(['Name', 'Description (optional)', 'Mode', 'Harness', 'Access', 'Model (optional)']);
       expect(picked()).toBe(edit ? 'sandbox' : 'copy');
       // Each choice has its one line, the session picker's own.
       expect(document.querySelector('.agent-form [data-mode]')!.closest('.nd-field')!.querySelector('.nd-note')!.textContent).toBe(

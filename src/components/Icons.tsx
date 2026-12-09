@@ -1,6 +1,7 @@
 import React from 'react';
 import { WorkspaceMode } from '../types';
 import { stateTone, stateWord, TurnState } from '../data/turnState';
+import type { Tone } from '../data/tree';
 import {
   ArrowDown,
   Check,
@@ -21,6 +22,7 @@ import {
   Menu,
   MessageSquare,
   Monitor,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -70,6 +72,9 @@ export const LockIcon: React.FC = () => <Lock size={14} strokeWidth={1.8} aria-h
 
 // UnappliedIcon marks a workspace with changes not applied to the folder yet.
 export const UnappliedIcon: React.FC = () => <FileDiff size={13} strokeWidth={1.8} aria-hidden="true" />;
+
+// MapIcon opens the map: the whole tree of asks, on its own page.
+export const MapIcon: React.FC = () => <Network size={14} strokeWidth={1.8} aria-hidden="true" />;
 
 // Navigation icons for the left column's foot nav.
 export const CockpitNavIcon = Monitor;
@@ -135,12 +140,18 @@ export const SessionStatus: React.FC<{
   // The latest turn's state, when the service sends one. While the running
   // dot shows, "working" says nothing more and is left out.
   state?: TurnState;
-}> = ({ running, mode, lock, state }) => {
-  const shown = state && !(running && state === 'working') ? state : undefined;
+  // What is under way, for the running dot (data/tree.ts doingLook): its
+  // colour (toneOf: green working, amber held for you, grey the rest) and its tooltip. With
+  // a tone the dot carries the state, so the state icon is left out.
+  tone?: Tone;
+  word?: string;
+}> = ({ running, mode, lock, state, tone, word }) => {
+  const shown = state && !(running && (state === 'working' || tone)) ? state : undefined;
   if (!running && (!mode || mode === 'direct') && !lock && !shown) return null;
+  const label = word ?? 'Running';
   return (
     <span className="s-icons">
-      {running ? <i className="live" title="Running" aria-label="Running" /> : null}
+      {running ? <i className={`live${tone ? ` ${tone}` : ''}`} role="img" title={label} aria-label={label} /> : null}
       {shown ? <TurnStateIcon state={shown} /> : null}
       {mode && mode !== 'direct' ? (
         <span className="s-ic s-sandbox" title={MODE_TIP[mode]} aria-label={mode === 'sandbox' ? 'Sandbox' : 'Copy'}>

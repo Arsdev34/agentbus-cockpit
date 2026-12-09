@@ -7,7 +7,7 @@ import { ConvoColumn } from '../components/ConvoColumn';
 import { liveStatus } from '../data/liveStatus';
 import { programOf } from '../data/program';
 import { createEmptyUsage } from '../data/turns';
-import { AskedWork } from '../data/askedWork';
+import { workTree } from '../data/tree';
 import { CockpitEvent, SessionDetail } from '../types';
 import { ev, render } from './helpers';
 
@@ -59,35 +59,26 @@ describe('a running shell turn is not "starting shell"', () => {
   });
 });
 
-describe('a command in Waiting on is a row like any other (0.6.15)', () => {
-  const session = { id: 'p', title: 'p', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
-  it('reads command · its line · shell · working · time, the whole line on hover, never "starting shell"', async () => {
-    const line = 'coderabbit review --agent --uncommitted --include-untracked';
-    const asked: AskedWork[] = [{ id: 'sh1', turn: 't_sh', harness: 'shell', title: line, state: 'working', sinceMs: Date.now() - 5000 } as AskedWork];
-    const r = await render(<ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} agents={[]} onSend={async () => undefined} pending={[]} onPending={() => {}} asked={asked} keyed />);
-    const row = r.container.querySelector('.wait-row[data-type="command"]')!;
-    expect(row.querySelector('.wait-type')!.textContent).toBe('command');
-    expect(row.querySelector('.row-title')!.getAttribute('title')).toBe(line);
-    expect(row.querySelector('.live-text')!.textContent).toBe(`${row.querySelector('.row-title')!.textContent} · shell · working · 5s`);
-    expect(row.querySelector('svg')).toBeNull();
-    expect(row.textContent!.toLowerCase()).not.toContain('starting shell');
-    r.unmount();
-  });
-});
-
 describe('a command row has one shape, from an asked shell turn or a run_command row', () => {
   const session = { id: 'p', title: 'p', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
   const line = 'coderabbit review --agent --uncommitted';
   it('in Waiting on, for a shell turn and for a run_command row', async () => {
-    const asked: AskedWork[] = [{ id: 'sh1', turn: 't_sh', harness: 'shell', title: line, state: 'working', sinceMs: Date.now() - 5000 } as AskedWork];
+    // An asked session that runs a command, and a run_command row.
+    const tree = workTree([
+      { id: 'p', title: 'p' } as never,
+      { id: 'sh1', title: line, agent: 'shell', state: 'working', origin: { kind: 'asked', session: 'p', turn: 'T1' } } as never,
+    ]);
+    const waits = tree.node('p')!.children;
     const cmd = { id: 'c_1', line, state: 'working', session: 'p', turn: 'T1', workspace: 'w', timeout_minutes: 30, created: new Date(Date.now() - 5000).toISOString() } as never;
-    for (const props of [{ asked }, { agentCommands: [cmd] }]) {
+    for (const props of [{ waits }, { agentCommands: [cmd] }]) {
       const r = await render(<ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} agents={[]} onSend={async () => undefined} pending={[]} onPending={() => {}} keyed {...props} />);
       const row = r.container.querySelector('.waiting-on .wait-row')!;
-      expect(row.querySelector('.wait-type')!.textContent).toBe('command');
-      expect(row.querySelector('.row-title')!.textContent).toBe(line);
-      expect(row.querySelector('.row-who')!.textContent).toBe('shell');
-      expect(row.querySelector('.row-state')!.textContent).toBe('working');
+      // One line: the line (whole on hover), its state, Stop's place; no
+      // type badge and no harness.
+      expect(row.querySelector('.wait-title')!.getAttribute('title')).toBe(line);
+      expect(row.querySelector('.wait-state')!.textContent).toBe('working');
+      expect(row.querySelector('.wait-type, .row-who')).toBeNull();
+      expect(row.querySelector('.wait-stop-slot')).not.toBeNull();
       r.unmount();
     }
   });

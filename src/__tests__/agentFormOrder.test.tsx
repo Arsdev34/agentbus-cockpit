@@ -42,18 +42,20 @@ describe('the agent form', () => {
       expect(mark('description')?.textContent).toBe('(optional)');
       expect(mark('model')?.textContent).toBe('(optional)');
       expect(mark('model')?.classList.contains('dim')).toBe(true);
-      // Model keeps its hint about the default.
+      // Model says its default once, in its placeholder.
       const model = document.querySelector('.agent-form [name="model"]')!.closest('label')!;
-      expect(model.textContent).toContain("Empty uses Claude Code's default.");
+      expect((model.querySelector('input[name="model"]') as HTMLInputElement).placeholder).toBe("Claude Code's default");
+      expect(model.textContent).not.toMatch(/default/i);
       r.unmount();
     }
   });
 
-  it('the Description keeps its one hint', async () => {
+  it('the Description says what it is for in its placeholder, with no line under it', async () => {
     const r = await render(<AgentsDialog loadHarnesses={async () => HARNESSES} createAgent={vi.fn()} updateAgent={vi.fn()} onClose={() => undefined} />);
     await flush();
-    const desc = document.querySelector('input[name="description"]')!.closest('label')!;
-    expect(desc.querySelector('.nd-note')!.textContent).toBe('What the agent is for, in a few words.');
+    const desc = document.querySelector('input[name="description"]') as HTMLInputElement;
+    expect(desc.placeholder).toBe('What it is for, in a few words');
+    expect(desc.closest('label')!.querySelector('.nd-note')).toBeNull();
     r.unmount();
   });
 });

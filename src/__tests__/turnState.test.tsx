@@ -13,7 +13,7 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { askedWork } from '../data/askedWork';
+import { runningAsks, workTree } from '../data/tree';
 import { ApiTurn, outcome, TurnsClient } from '../data/jobs';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { ReplayDataSource } from '../data/ReplayDataSource';
@@ -66,7 +66,9 @@ async function app(fields: () => Record<string, unknown>, opts: { holdRereads?: 
   return { r, push: (e: CockpitEvent) => act(async () => onEvent!(e)) };
 }
 
-const listed = (c: HTMLElement) => c.querySelector('#sessions [data-session="p"] .turn-state');
+// The list's state: its icon, or, while the turn is at work, the running
+// dot, whose colour carries it (his 18:30 note), its word as the tooltip.
+const listed = (c: HTMLElement) => c.querySelector('#sessions [data-session="p"] .turn-state, #sessions [data-session="p"] .s-icons .live');
 const header = (c: HTMLElement) => c.querySelector('#c-head .turn-state');
 
 describe('1. the status icons show the latest turn’s state', () => {
@@ -150,8 +152,8 @@ describe('3. nothing reads the session status', () => {
       { id: 'B1', session: 'b', agent: 'claude', folder: '/w', state: 'completed' },
       { id: 'R1', session: 'r', agent: 'codex', folder: '/w', state: 'waiting-for-approval' },
     ] as ApiTurn[];
-    const asked = askedWork(sessions, 'chief', (s) => turns.filter((t) => t.session === s));
-    expect(asked.map((w) => [w.id, w.state, w.turnState])).toEqual([['r', 'working', 'waiting-for-approval']]);
+    const waits = runningAsks(workTree(sessions, (s) => turns.filter((t) => t.session === s)), 'chief');
+    expect(waits.map((w) => [w.id, w.doing])).toEqual([['r', 'waiting-for-approval']]);
   });
 });
 

@@ -149,7 +149,8 @@ describe('Codex with no list of models yet', () => {
     const line = container.querySelector('.ad-models')?.textContent ?? '';
     expect(line).toContain("No list of Codex's models yet.");
     expect(line).not.toContain('Type a model id');
-    // Said once, in the note under the field.
-    expect(container.textContent?.split("Empty uses Codex's default.").length).toBe(2);
+    // Said once, in the placeholder.
+    expect((container.querySelector('input[name="model"]') as HTMLInputElement).placeholder).toBe("Codex's default");
+    expect(container.textContent).not.toMatch(/default/i);
   });
 });

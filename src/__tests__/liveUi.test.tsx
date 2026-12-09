@@ -38,10 +38,12 @@ describe('live status on screen', () => {
     await flush();
     await flush();
 
-    // The session card: a status row under it (kind · who · state · time ·
-    // Stop, as in Waiting on), the cost on the title line.
-    expect(text(r, '#sessions .s-status .live-text')).toBe('Claude Code · working · 12s');
-    expect(text(r, '#sessions .s-status .wait-type')).toBe('agent');
+    // The session card: no status block under it (2026-12-09). The running
+    // dot carries the state; how long it has run is on its second line; the
+    // cost on the title line.
+    expect(q(r, '#sessions .s-status')).toBeNull();
+    expect(q(r, '#sessions .sess .s-icons .live')).not.toBeNull();
+    expect(text(r, '#sessions .sess .s-m')).toMatch(/ · 12s$/);
     expect(text(r, '#sessions .sess .s-cost')).toBe('$0.27');
     // The chat: the prompt, then one line where the reply will be. The words
     // the agent put beside its tools are not shown.

@@ -1777,7 +1777,7 @@ describe('The prompt box', () => {
 
 describe('Agents', () => {
   const formLabels = (r: { container: HTMLElement }) =>
-    Array.from(r.container.querySelectorAll('.agent-form .ad-set > :is(label, .nd-field) > span:first-child')).map((x) => x.textContent);
+    Array.from(r.container.querySelectorAll('.agent-form .ad-set :is(label, .nd-field) > span:first-child')).map((x) => x.textContent);
 
   it('+ Agent opens the form: Name, Description, Harness, Access, Model, and nothing that does not work', async () => {
     const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS });
@@ -1823,7 +1823,7 @@ describe('Agents', () => {
     expect(selectIn(form(), 'model')).toBeNull();
     const model = form().querySelector('input[name="model"]') as HTMLInputElement;
     expect(model.value).toBe('');
-    expect(model.placeholder).toBe("empty: Codex's default");
+    expect(model.placeholder).toBe("Codex's default");
     expect((form().querySelector('input[name="name"]') as HTMLInputElement).value).toBe('Codex');
     await submitForm(form());
     const post = svc.reqs.find((q) => q.path === '/api/v0/agents' && q.method === 'POST');
@@ -1936,10 +1936,12 @@ describe('Agents', () => {
     for (const x of rows) expect(x.textContent).not.toMatch(/session|running/);
     expect(r.container.querySelector('#agents [data-session], #agents .sess')).toBeNull();
     expect(r.container.textContent).not.toContain('removed agent');
-    // Both sessions are in the Sessions column, each with its agents.
-    const ran = (id: string) => r.container.querySelector(`#sessions [data-session="${id}"] .s-ag`)?.textContent;
-    expect(ran('s2')).toBe('Claude Code, Codex');
-    expect(ran('s1')).toBe('Claude Code');
+    // Both sessions are in the Sessions column, with no agent or vendor on
+    // their rows (2026-12-09).
+    const shown = (id: string) => r.container.querySelector(`#sessions [data-session="${id}"]`);
+    expect(shown('s2')).not.toBeNull();
+    expect(shown('s1')).not.toBeNull();
+    expect(r.container.querySelector('#sessions .s-ag')).toBeNull();
     r.unmount();
   });
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Button, Combo, Seg, Select } from "./Controls";
+import { Button, Combo, FieldLabel, Seg, Select } from "./Controls";
 import { Dialog, DialogActions } from "./Dialog";
 import { Loading, Notice } from "./Notice";
 import { accessLabel, harnessName, MODE_NOTE, PRODUCT } from "../words";
@@ -41,20 +41,6 @@ interface AgentsDialogProps {
   // Where it runs and saves it as mode.
   takesMode?: boolean;
 }
-
-// A field's label in the agent form. A field the save accepts empty says
-// "(optional)" after its name, muted; a required one carries no mark.
-const FieldLabel: React.FC<{ name: string; optional?: boolean }> = ({ name, optional }) => (
-  <span>
-    {name}
-    {optional && (
-      <>
-        {" "}
-        <span className="dim field-optional">(optional)</span>
-      </>
-    )}
-  </span>
-);
 
 // What a harness, an access and a model are called on screen.
 // An access is named by accessLabel, the same for every harness; one the
@@ -354,6 +340,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                   onChange={(e) =>
                     update({ name: e.target.value, named: true })
                   }
+                  placeholder="A short name"
                   spellCheck={false}
                   autoComplete="off"
                 />
@@ -366,15 +353,15 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                   value={form.description}
                   onChange={(e) => update({ description: e.target.value })}
                   maxLength={500}
+                  placeholder="What it is for, in a few words"
                   autoComplete="off"
                 />
-                <span className="nd-note">What the agent is for, in a few words.</span>
               </label>
               {takesMode && (
                 <div className="nd-field">
-                  <FieldLabel name="Where it runs" />
+                  <FieldLabel name="Mode" />
                   <Seg
-                    label="Where the agent runs"
+                    label="Mode"
                     dataKey="mode"
                     value={form.mode}
                     options={[
@@ -403,11 +390,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                     }))}
                   onChange={(v) => update({ harness: v })}
                 />
-                <span className="nd-note">
-                  {harness && !harness.found
-                    ? `Not installed where ${PRODUCT} runs.`
-                    : "The agent's loop and tools."}
-                </span>
+                {harness && !harness.found && <span className="nd-note">Not installed where {PRODUCT} runs.</span>}
               </div>
               <div className="nd-field">
                 <FieldLabel name="Access" />
@@ -458,7 +441,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                         ? "an OpenRouter model id"
                         : access.kind !== "api" && access.key_name
                           ? "a model id"
-                          : `empty: ${hName}'s default`
+                          : `${hName}'s default`
                     }
                     suggestions={offered}
                     labels={modelLabels}
@@ -491,8 +474,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                               `No list of ${hName}'s models yet.`
                           : listed?.error
                           ? listed.error
-                          : listed
-                            ? `${listed.models.length} ${listed.models.length === 1 ? "model" : "models"}${listed.fetched_at ? ` · updated ${when(listed.fetched_at)}` : ""}`
+                          : listed?.fetched_at
+                            ? `List updated ${when(listed.fetched_at)}`
                             : ""}{" "}
                     {listed && listed.source !== "fixed" && (
                       <Button kind="secondary" small className="ad-models-refresh" onClick={() => readModels(true)} disabled={modelsBusy}>
@@ -501,16 +484,6 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                     )}
                   </span>
                 )}
-                <span className="nd-note">
-                  {access?.kind !== "openrouter" && access?.any_model ? (
-                    <>Empty uses {hName}&apos;s default.</>
-                  ) : (
-                    <>
-                      What {hName} offers here
-                      {access?.any_model ? ", or any OpenRouter model id" : ""}.
-                    </>
-                  )}
-                </span>
               </label>
               {stale && !busy && (
                 <Notice kind="warn" className="ad-stale" role="status">

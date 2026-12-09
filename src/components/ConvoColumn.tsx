@@ -8,18 +8,16 @@ import { formatCost, formatTokens, stateLabel, turnStateClass } from '../utils/f
 import { Cost } from './Cost';
 import { folderLabel, sessionFolderRef, useFolders } from '../data/folders';
 import { LiveLine } from './LiveLine';
-import { AskedWork, askedType, SHELL_HARNESS, waitingSessions, WaitNode } from '../data/askedWork';
-import { rowState, rowWho, stateLook } from '../data/statusRow';
-import { StatusRow } from './StatusRow';
+import { doingLook, kindOf, SHELL_HARNESS, toneOf, TreeNode, turnsBelow } from '../data/tree';
 import { sessionAgent } from '../data/sessionAgent';
 import { modeRefused } from '../data/agentMode';
 import { bangLine, commandEnded, turnCommand } from '../data/commands';
 import { TitleEdit } from './TitleEdit';
-import { ArrowDownIcon, ChevIcon, DownIcon, MODE_TIP, PencilIcon, SessionStatus } from './Icons';
+import { ArrowDownIcon, MODE_TIP, PencilIcon, SessionStatus } from './Icons';
 import { CommandLine } from './CommandLine';
 import { ApiCommand } from '../data/jobs';
 import { ShellEntry } from './ShellEntry';
-import { Button } from './Controls';
+import { Button, KindPill } from './Controls';
 import { stateTone, stateWord, turnAtWork, turnState, TurnState } from '../data/turnState';
 import { deliveredResult, isReplyCard } from '../data/replies';
 import { Notice } from './Notice';
@@ -31,7 +29,7 @@ import { TOO_BIG } from './Changes';
 import { endTop, followsEnd, replyStartTop } from '../utils/autoscroll';
 import { earlierTurns, turnTotal } from '../data/turnRows';
 import { fromPerson, MessageState, notSteeredLine, senderName, steerNotes, steerOf } from '../data/steer';
-import { breadcrumb, CrumbSession } from '../data/breadcrumb';
+import { breadcrumb, CrumbSession, shownAskers } from '../data/breadcrumb';
 
 interface ConvoColumnProps {
   session: SessionDetail;
@@ -115,15 +113,13 @@ interface ConvoColumnProps {
   // The commands this session's turns handed to AgentBus (run_command): each
   // shows under the turn that asked, or at the foot when that turn is not on
   // screen. onStopCommand: absent, no Stop.
-  // Stops a turn this session asked for, by its id (POST
-  // /api/v0/turns/{id}/stop): the Stop of an agent's row in Waiting on.
+  // Stops a turn by its id (POST /api/v0/turns/{id}/stop): the Stop of a
+  // row in Waiting on stops every turn under way in that session and below.
   onStopAsked?: (turn: string) => Promise<'stopping' | 'not-running'>;
   agentCommands?: ApiCommand[];
   // The message box takes the focus when this conversation opens: a new
   // session, whose first message is typed here.
   focusOnOpen?: boolean;
-  // Commands of the sessions this one waits on, shown under their session's row.
-  waitedCommands?: ApiCommand[];
   onStopCommand?: (id: string) => Promise<'stopping' | 'not-running'>;
   // The turns the person asked to stop that have not ended yet.
   stopping?: ReadonlySet<string>;
@@ -145,11 +141,11 @@ interface ConvoColumnProps {
   // onDraftChange hands back each change. Absent: kept here only.
   savedDraft?: string;
   onDraftChange?: (sessionId: string, text: string) => void;
-  // The work this session asked another agent for (ask_agent, review_turn)
-  // that is queued or running. An asked session is one-off and stays off the
-  // sessions list. Each shows one status line at the foot of the
-  // conversation, gone when the work ends.
-  asked?: AskedWork[];
+  // The sessions this session asked (ask_agent, review_turn, run_command)
+  // that are still under way (data/tree.ts runningAsks): one level only. Each
+  // is one line in Waiting on, above the message box, gone when its work
+  // ends. Its link opens it, and it shows its own asks the same way.
+  waits?: TreeNode[];
   // Opens another session: the one asked work runs in, from its running line
   // and from the turn that delivered its result. Without it, no link shows.
   onOpenSession?: (sessionId: string) => void;
@@ -772,7 +768,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   onLoadOlder,
   agentCommands,
   focusOnOpen,
-  waitedCommands,
   onStopCommand,
   onStopAsked,
   stopping,
@@ -787,7 +782,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   defaultAgent,
   state,
   replyFacts,
-  asked,
+  waits,
   onOpenSession,
   queuedTurn,
   keyed,
@@ -1158,7 +1153,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   const anyRunning = live !== undefined && session.turnsList.some((t) => turnAtWork(t.state));
   const now = useNow(
     anyRunning ||
-      (asked ?? []).length > 0 ||
+      (waits ?? []).length > 0 ||
       (agentCommands ?? []).some((c) => c.state === 'working') ||
       shownPending.some((p) => p.state === 'submitted' && !p.ahead)
   );
@@ -1554,64 +1549,14 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // Each "!" command goes after the turn that started before it.
   const placed = commandsAfter(session.turnsList, commands ?? []);
 
-  // Everything this session waits on, as status rows (data/statusRow.ts,
-  // components/StatusRow.tsx): one row per asked session, whoever asked for
-  // its turns (the person, AgentBus delivering a result, another agent), in
-  // the queue's own order. Its turns, the threads it waits on in turn and its
-  // commands are child rows under it.
-  const waitingRows = waitingSessions(asked ?? []);
-  const [openRows, setOpenRows] = useState<Set<string>>(new Set());
-  const toggleRow = (id: string) => setOpenRows((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
-
-  // The session's commands still queued or running (GET /api/v0/commands, a
-  // service where a command is not yet an asked turn). One a row of asked
-  // work already shows, as a turn of the shell agent, is left out.
-  const askedTurns = new Set((asked ?? []).map((w) => w.turn).filter(Boolean));
-  const waitingCommands = [...(agentCommands ?? []), ...(waitedCommands ?? [])].filter((c, i, all) => !commandEnded(c) && !askedTurns.has(c.id) && all.findIndex((x) => x.id === c.id) === i);
-  // A command shows under the session it belongs to when that session has a
-  // row; otherwise it is a row of its own.
-  const rowSessions = new Set(waitingRows.filter((g) => askedType(g.head) !== 'command').map((g) => g.id));
-  const commandsOf = (id: string) => waitingCommands.filter((c) => c.session === id);
-  const ownCommands = waitingCommands.filter((c) => !rowSessions.has(c.session));
+  // Waiting on: the commands this session's turns handed to AgentBus on a
+  // service where a command is not yet an asked session (GET
+  // /api/v0/commands), still queued or running, each a row as an asked
+  // session is. One that is also an asked session's turn shows once, as that
+  // session's row.
+  const askedTurns = new Set((waits ?? []).flatMap((n) => n.turns));
+  const waitingCommands = (agentCommands ?? []).filter((c, i, all) => !commandEnded(c) && !askedTurns.has(c.id) && all.findIndex((x) => x.id === c.id) === i);
   const since = (ms: number | undefined) => (ms !== undefined && !isNaN(ms) ? formatElapsed(now - ms) : undefined);
-  // A session's title as a row's title: a link that opens it, when it can.
-  const rowTitle = (id: string, title: string | undefined, link: boolean) =>
-    !title ? undefined : link && onOpenSession ? (
-      <OpenSessionLink session={id} onOpen={onOpenSession}>
-        {shortTitle(title)}
-      </OpenSessionLink>
-    ) : (
-      shortTitle(title)
-    );
-  const commandRow = (c: ApiCommand, child?: boolean) => (
-    <StatusRow
-      key={c.id}
-      child={child}
-      who={rowWho({ harness: SHELL_HARNESS })}
-      look={stateLook(c.state)}
-      title={shortTitle(c.line)}
-      titleText={c.line}
-      time={turnState(c.state) === 'working' ? since(Date.parse(c.created)) : undefined}
-      onStop={onStopCommand ? () => onStopCommand(c.id) : undefined}
-      stopKey={c.id}
-      data={{ type: 'command', command: c.id, state: c.state }}
-    />
-  );
-  // The threads a row waits on in turn, each a child row, a deeper one right
-  // after the thread that asked for it. None names a turn, so none has Stop.
-  const treeRows = (nodes: WaitNode[]): React.ReactNode[] =>
-    nodes.flatMap((n) => [
-      <StatusRow
-        key={`tree-${n.id}`}
-        child
-        who={rowWho({ agent: n.agent, harness: n.harness }, agents)}
-        look={stateLook(rowState(n.doing, n.turnState), n.doing === 'waiting' ? n.below.length : 0)}
-        title={rowTitle(n.id, n.title, true)}
-        titleText={n.title}
-        data={{ type: 'tree', session: n.id, state: n.doing }}
-      />,
-      ...treeRows(n.below),
-    ]);
 
   // The chat is prompts and replies, under one header line per turn. A turn's
   // calls and how it continued are in the panel, so opening a turn never
@@ -1630,14 +1575,21 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
           />
         ) : (
           <>
-            {/* Where the session sits in the tree of asks: each asker up to a
-                session nobody asked, a link, then this session's title. */}
+            {/* Where the session sits in the tree of asks, on one short line:
+                the top asker and the direct one, each a link cut short, "…"
+                for the levels between, then this session's title. */}
             {onOpenSession &&
-              crumbs.slice(0, -1).map((c) => (
-                <React.Fragment key={c.id}>
-                  <OpenSessionLink session={c.id} onOpen={onOpenSession}>
-                    {c.label}
-                  </OpenSessionLink>
+              shownAskers(crumbs).map((c, i) => (
+                <React.Fragment key={c ? c.id : `gap-${i}`}>
+                  {c ? (
+                    <span className="c-crumb" title={c.label}>
+                      <OpenSessionLink session={c.id} onOpen={onOpenSession}>
+                        {c.label}
+                      </OpenSessionLink>
+                    </span>
+                  ) : (
+                    <span className="sep c-crumb-gap">…</span>
+                  )}
                   <span className="sep" aria-hidden>
                     ›
                   </span>
@@ -1659,7 +1611,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             {ownAgent !== '' && (
               <span className="c-agent" data-agent={ownAgent}>
                 {agentDot && ownSaved && agentDot(ownSaved)}
-                {agentNameOf(ownAgent, agents)}
+                <span className="c-agent-name">{agentNameOf(ownAgent, agents)}</span>
               </span>
             )}
             {/* Where the session runs, as a fact: its folder, or the kind of
@@ -1819,60 +1771,59 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             </button>
           </div>
         )}
-        {(waitingRows.length > 0 || waitingCommands.length > 0) && (
-          // Everything this session waits for: the turns it asked other agents
-          // for, and its commands still queued or running. A row goes when its
-          // work ends; the result shows where it always did.
+        {((waits ?? []).length > 0 || waitingCommands.length > 0) && (
+          // What this session waits on, one level (his rule, 2026-12-09): one
+          // line per session it asked that is still under way, and per
+          // command still running. A row goes when its work ends; the result
+          // shows where it always did.
           <div className="waiting-on" role="group" aria-label="Waiting on">
             <div className="sub-h first">Waiting on</div>
-            {waitingRows.map((g) => {
-              const w = g.head;
-              const who = rowWho({ agent: w.agent, harness: w.harness }, agents);
-              // A row whose own turn is done waits on the threads below it.
-              const waitingOn = w.state === 'waiting' ? w.below?.length ?? 0 : 0;
-              const many = g.turns.length > 1;
-              const open = openRows.has(g.id);
+            {(waits ?? []).map((n) => {
+              const look = doingLook(n);
+              const stop = turnsBelow(n);
+              const title = n.row.title || n.id;
               return (
-                <div key={g.id} className="wait-group" data-session={g.id}>
-                  <StatusRow
-                    who={who}
-                    look={stateLook(rowState(w.state, w.turnState), waitingOn)}
-                    title={rowTitle(g.id, w.title, who.kind === 'agent' && w.state !== 'submitted')}
-                    titleText={w.title}
-                    time={w.state === 'working' ? since(w.sinceMs) : undefined}
-                    // A click opens its turns in queue order, as child rows.
-                    onClick={many ? (e) => !(e.target as HTMLElement).closest('a,button') && toggleRow(g.id) : undefined}
-                    extra={
-                      many ? (
-                        <button type="button" className="icon-btn wait-more" aria-expanded={open} aria-label={open ? 'Hide its turns' : 'Show its turns'} onClick={() => toggleRow(g.id)}>
-                          {open ? <DownIcon /> : <ChevIcon />}
-                        </button>
-                      ) : undefined
-                    }
-                    onStop={w.turn && onStopAsked ? () => onStopAsked(w.turn!) : undefined}
-                    stopKey={w.turn}
-                    data={{ type: who.kind, asked: g.id, state: w.state }}
-                  />
-                  {open &&
-                    g.turns.map((t) => (
-                      <StatusRow
-                        key={t.turn ?? t.id}
-                        child
-                        who={who}
-                        look={stateLook(rowState(t.state, t.turnState))}
-                        title={t.number ? `Turn ${t.number}` : 'Turn'}
-                        time={t.state === 'working' ? since(t.sinceMs) : undefined}
-                        onStop={t.turn && onStopAsked ? () => onStopAsked(t.turn!) : undefined}
-                        stopKey={t.turn}
-                        data={{ type: 'turn', turn: t.turn, state: t.state }}
-                      />
-                    ))}
-                  {treeRows(w.below ?? [])}
-                  {commandsOf(g.id).map((c) => commandRow(c, true))}
-                </div>
+                <WaitRow
+                  key={n.id}
+                  kind={kindOf(n.row)}
+                  data={{ session: n.id, doing: n.doing }}
+                  tone={look.cls}
+                  title={
+                    onOpenSession ? (
+                      <OpenSessionLink session={n.id} onOpen={onOpenSession}>
+                        {shortTitle(title)}
+                      </OpenSessionLink>
+                    ) : (
+                      shortTitle(title)
+                    )
+                  }
+                  titleText={title}
+                  word={look.word}
+                  // How long its work has run; a queued or waiting one has none.
+                  time={turnAtWork(n.doing) ? since(n.sinceMs) : undefined}
+                  // Stop stops every turn under way there and below it.
+                  onStop={onStopAsked && stop.length > 0 ? () => Promise.all(stop.map((t) => onStopAsked(t))) : undefined}
+                  stopKey={stop.join(',')}
+                />
               );
             })}
-            {ownCommands.map((c) => commandRow(c))}
+            {waitingCommands.map((c) => {
+              const st = turnState(c.state) ?? 'submitted';
+              return (
+                <WaitRow
+                  key={c.id}
+                  data={{ command: c.id, doing: st }}
+                  kind="command"
+                  tone={toneOf(st)}
+                  title={<code>{shortTitle(c.line)}</code>}
+                  titleText={c.line}
+                  word={stateWord(st)}
+                  time={turnAtWork(st) ? since(Date.parse(c.created)) : undefined}
+                  onStop={onStopCommand ? () => onStopCommand(c.id) : undefined}
+                  stopKey={c.id}
+                />
+              );
+            })}
           </div>
         )}
         {approvals}
@@ -1937,5 +1888,62 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
         {sendError && <Notice kind="error">{sendError}</Notice>}
       </div>
     </main>
+  );
+};
+
+// One line in Waiting on: the state's colour, the title (cut short, whole on
+// hover), the state's word, how long it has run, and Stop. Stop sits last on
+// every row, its slot held empty when there is nothing to stop.
+const WaitRow: React.FC<{
+  kind: 'agent' | 'command';
+  tone: 'run' | 'warn' | 'bad' | 'dim';
+  title: React.ReactNode;
+  titleText: string;
+  word: string;
+  time?: string;
+  onStop?: () => Promise<unknown>;
+  // What Stop stops: a new set starts Stop afresh, so a row never keeps
+  // "Stopping…" for work it no longer shows.
+  stopKey?: string;
+  data: Record<string, string>;
+}> = ({ kind, tone, title, titleText, word, time, onStop, stopKey, data }) => (
+  <div className="wait-row" {...Object.fromEntries(Object.entries(data).map(([k, v]) => [`data-${k}`, v]))}>
+    <i className={`live ${tone}`} role="img" title={word} aria-label={word} />
+    <KindPill kind={kind} />
+    <span className="wait-title" title={titleText}>
+      {title}
+    </span>
+    <span className={`wait-state ${tone}`}>{word}</span>
+    {time && <span className="wait-time">{time}</span>}
+    <span className="wait-stop-slot">{onStop && <WaitStop key={stopKey} onStop={onStop} />}</span>
+  </div>
+);
+
+// Stop on a row: asks once, says Stopping… until the row goes, and shows a
+// refusal in the API's words.
+const WaitStop: React.FC<{ onStop: () => Promise<unknown> }> = ({ onStop }) => {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const stop = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await onStop();
+    } catch (e) {
+      setBusy(false);
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <>
+      <Button kind="link" className="wait-stop" disabled={busy} onClick={stop}>
+        {busy ? 'Stopping…' : 'Stop'}
+      </Button>
+      {err && (
+        <Notice kind="error" inline>
+          {err}
+        </Notice>
+      )}
+    </>
   );
 };

@@ -48,8 +48,6 @@ code { font-size: .86em; }
    after the last word when the name wraps to two lines. */
 .s-tt .s-icons { margin-left: 0.35rem; vertical-align: middle; }
 .s-mode-val { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--ink2); }
-.s-from { font-size: var(--fs-s); color: var(--ink2); line-height: 1.35; margin-top: 2px; }
-.s-from code { font-size: var(--fs-xs); }
 .sess.ended .s-t { color: var(--ink2); font-weight: 500; }
 
 /* ---------- the session ---------- */
@@ -216,8 +214,6 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 #sessions .s-t { font-size: 0.875rem; font-weight: 550; gap: 0.5rem; }
 #sessions .s-t .live { width: 0.375rem; height: 0.375rem; }
 #sessions .s-m { font-size: var(--fs-s); margin-left: 1rem; }
-#sessions .s-from { font-size: var(--fs-s); color: var(--ink3); margin-left: 1rem; }
-#sessions .s-ag { font-size: var(--fs-s); color: var(--ink3); margin-left: 1rem; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sessions .ended .s-t, #sessions .ended .s-m { margin-left: 0; }
 #sessions .ended .s-m { margin-left: 0; }
 
@@ -640,9 +636,6 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .live-line.run { color: var(--run); }
 .live-line.bad { color: var(--bad); }
 .m-live { height: 1.5rem; display: flex; align-items: center; font-size: 0.9375rem; margin: 0.125rem 0 0.25rem; overflow: hidden; }
-/* Asked work's line may wrap on a narrow screen: its reason is the point. */
-.m-asked { height: auto; min-height: 1.5rem; }
-.m-asked .live-line { white-space: normal; }
 /* What a turn whose reply is in still waits on, in full: it wraps, never cut. */
 .tb-foot .tb-live { font-size: var(--fs-s); white-space: normal; min-width: 0; }
 .tb-foot .tb-live .live-text { overflow: visible; }
@@ -1253,6 +1246,16 @@ code { border-radius: 0.375rem; }
 .new-dialog { border-radius: 1.25rem; border-color: var(--line); padding: 1.5rem; gap: 0.875rem; box-shadow: 0 1.5rem 3.75rem -1.875rem var(--shadow-lg); }
 .nd-title { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; }
 .new-dialog label > span, .new-dialog .nd-field > span, .nd-folders > span, .nd-lab { font-size: var(--fs-m); font-weight: 600; color: var(--ink); }
+/* Both dialogs: help under a field is the one muted line (.nd-note), inside a
+   label too; "(optional)" is muted and plain (FieldLabel); every placeholder
+   is the sans one, whatever the field's own type. */
+.new-dialog label > .nd-note, .new-dialog .nd-field > .nd-note { font-size: var(--fs-xs); font-weight: 400; color: var(--ink3); }
+.new-dialog .field-optional { font-weight: 400; }
+/* The sign-in block in the agent form: a row the height and look of the
+   inputs and selects around it, not a card. */
+.agent-form .connect-step.own-signin { gap: 0.25rem; min-height: 2.25rem; justify-content: center; padding: 0.375rem 0.75rem; border: 1px solid var(--line2); border-radius: 0.625rem; background: var(--panel); box-shadow: none; line-height: 1rem; }
+.agent-form .own-signin .cs-head { font-size: var(--fs-s); }
+.new-dialog input::placeholder, .new-dialog textarea::placeholder { font-family: var(--sans); font-size: var(--fs-s); color: var(--ink3); }
 .modal-back { background: var(--scrim); }
 .nd-seg { background: var(--code-bg); border-radius: 0.625rem; }
 .nd-seg button { border-radius: 0.5rem; min-height: 1.75rem; }
@@ -1356,9 +1359,6 @@ input:not([type="checkbox"]):not([type="radio"]):focus-visible, textarea:focus-v
 .rn-workspaces .ws-state { white-space: nowrap; color: var(--ink2); }
 .rn-workspaces .ws-state.st-closing { color: var(--amber); }
 
-/* An asked-work line names the asked session first. */
-.m-asked .asked-title { font-weight: 600; color: var(--ink2); }
-
 /* The history budget on Limits: its own row under the policy limits. */
 .pg-budget { margin-top: 1rem; }
 .pg-budget-in { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
@@ -1382,28 +1382,55 @@ input:not([type="checkbox"]):not([type="radio"]):focus-visible, textarea:focus-v
 .rn-commands .cmd-state .spin { vertical-align: -2px; margin-right: 0.25rem; }
 .rn-commands { margin-bottom: 1rem; }
 
-/* Waiting on: everything a session waits for, above the message box and as
-   wide as it. One row each: its type, the status line, Stop. */
+/* Waiting on: one level, above the message box and as wide as it. One line
+   per session asked and per command still running: the state's dot, the
+   title (cut with an ellipsis), the state, the time, then Stop, which keeps
+   its place on every row. */
 .waiting-on { max-width: 45.6rem; margin-bottom: 0.5rem; padding: 0.5rem 0.75rem; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; max-height: 16rem; overflow-y: auto; }
-.wait-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding: 0.1875rem 0; }
-.wait-row .m-live { flex: 1; min-width: 0; margin: 0; height: auto; min-height: 1.5rem; }
-.wait-row .m-live .live-line { white-space: normal; }
-.wait-row .wait-type { flex: none; min-width: 4.5rem; justify-content: center; margin: 0; padding: 0.0625rem 0.5rem; font-size: var(--fs-s); }
-.wait-row .wait-stop { flex: none; font-size: var(--fs-s); }
+.wait-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding: 0.1875rem 0; font-size: var(--fs-s); white-space: nowrap; }
+.wait-row .live { width: 0.375rem; height: 0.375rem; }
+.wait-row .wait-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--ink2); }
+.wait-row .wait-title .origin-link { font-weight: 600; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.wait-row .wait-state { flex: none; color: var(--ink3); }
+.wait-row .wait-time { flex: none; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.wait-row .wait-stop-slot { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 0.375rem; }
+.wait-row .wait-stop { font-size: var(--fs-s); }
 
+/* A dot's state, one meaning per colour, from the theme (data/tree.ts
+   toneOf): green working (the running dot), amber held for you, red failed,
+   grey the rest. */
+.live.run { background: var(--green-dot); box-shadow: 0 0 0 2px var(--green-bg); }
+.live.warn { background: var(--amber-dot); box-shadow: 0 0 0 2px var(--amber-bg); }
+.live.bad { background: var(--bad); box-shadow: 0 0 0 2px var(--bad-bg); }
+.live.dim { background: var(--ink3); box-shadow: none; }
+.wait-state.run { color: var(--green); }
+.wait-state.warn { color: var(--amber); }
+.wait-state.bad { color: var(--bad); }
 
-/* Waiting on: one row per session; a click opens its turns in queue order,
-   and a command of that session sits under it. */
-.wait-group { min-width: 0; }
-.wait-row .m-asked.expandable { cursor: pointer; }
-.wait-row .wait-more { flex: none; width: 1.25rem; height: 1.25rem; }
-.wait-row .asked-agent { color: var(--ink2); }
-.wait-row .asked-waiting { color: var(--ink3); }
-.wait-turns { margin: 0 0 0.25rem 5rem; display: flex; flex-direction: column; gap: 0.125rem; font-size: var(--fs-s); color: var(--ink3); }
-.wait-group > .wait-row ~ .wait-row { margin-left: 5rem; }
+/* The small grey pill naming a row's kind: agent or command. */
+.kind-pill { flex: none; margin: 0; padding: 0.0625rem 0.5rem; font-size: var(--fs-xs); }
+
+/* The Sessions list: the map button at the right edge of its header row,
+   and a row's second line on one line. */
+#sessions .colhead .list-map { flex: none; width: 1.75rem; height: 1.75rem; color: var(--ink3); }
+#sessions .s-m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The map: the whole tree of asks as an indented outline, one line a node. */
+.map .map-level { list-style: none; margin: 0; padding: 0; }
+.map .map-level .map-level { margin-left: 0.5rem; padding-left: 0.875rem; border-left: 1px solid var(--line); }
+.map .map-node, .map .map-fold { margin: 0; padding: 0; }
+.map .map-line { display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding: 0.1875rem 0; font-size: var(--fs-s); white-space: nowrap; }
+.map .map-line .live { width: 0.375rem; height: 0.375rem; }
+.map .map-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--ink); text-align: left; }
+.map .map-below, .map .map-time, .map .map-cost { flex: none; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.map .map-more { font-size: var(--fs-s); color: var(--ink3); padding: 0.125rem 0; }
+
+/* The breadcrumb: one short line, each asker cut with an ellipsis. */
+#c-head .c-crumb { flex: 0 1 auto; min-width: 2.5rem; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); }
+#c-head .c-crumb .origin-link { font-size: var(--fs-s); display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 
 /* ---------- threads: turn state, the session's agent, reply cards, agent filter (0.6.14) ---------- */
-/* A turn's state as an icon: in the status slot, and after a name in Waiting on. */
+/* A turn's state as an icon: in the status slot, and on the map. */
 .turn-state { display: inline-flex; align-items: center; vertical-align: middle; color: var(--ink3); }
 .live-text .turn-state { margin-left: 0.25rem; }
 .turn-state.ok { color: var(--green); }
@@ -1411,6 +1438,28 @@ input:not([type="checkbox"]):not([type="radio"]):focus-visible, textarea:focus-v
 .turn-state.bad { color: var(--bad); }
 #c-head .c-agent { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--fs-s); color: var(--ink2); white-space: nowrap; flex: none; }
 #c-head .origin-link { flex: none; font-size: var(--fs-s); }
+
+/* The header never runs past its column, with the turn panel open too. When
+   room runs short, the agent's name and the folder give way first (a shrink
+   weight far above the rest), then the askers and the link back, then the
+   title down to a few letters; each is cut with "…". Export and Archive
+   never shrink. */
+#c-head { min-width: 0; }
+#c-head .c-agent { flex: 0 1000 auto; min-width: 0; overflow: hidden; }
+#c-head .c-agent > * { flex: none; }
+#c-head .c-agent > .c-agent-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#c-head .c-where { display: block; text-overflow: ellipsis; }
+#c-head .c-crumb { flex: 0 100 auto; min-width: 1.5rem; }
+#c-head > .origin-link { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#c-head .colhead-title { flex: 0 1 auto; min-width: 3rem; }
+#c-head .c-act-error { flex: 0 1 auto; min-width: 0; max-width: 8rem; }
+#c-head .c-acts { flex: none; min-width: 0; }
+#c-head .c-acts > .c-export, #c-head .c-acts > .c-archive, #c-head .c-acts > .c-export-cancel { flex: none; white-space: nowrap; }
+
+/* The turn panel's title: "Turn N of M" stays whole; the "Session" crumb and
+   the prompt are what is cut. */
+#p-head .colhead-title > .crumb { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#p-head .colhead-title > .ph-n { flex: none; white-space: nowrap; }
 .tb .reply-card { margin: 0 0 0.25rem; }
 .reply-card .reply-h { display: grid; grid-template-columns: minmax(3.25rem, max-content) minmax(0, 1fr) auto; gap: 0.625rem; align-items: baseline; }
 .reply-card .reply-h b { color: var(--ink); font-weight: 600; }
@@ -1418,7 +1467,6 @@ input:not([type="checkbox"]):not([type="radio"]):focus-visible, textarea:focus-v
 .reply-card .reply-h .d.warn { color: var(--amber); }
 .reply-card .md-reply { margin: 0.25rem 0 0 3.875rem; }
 .reply-card .reply-foot { margin: 0.25rem 0 0 3.875rem; font-size: var(--fs-s); }
-#sessions .list-agent { margin: 0 0 0.375rem; }
 .reply-card .reply-more { margin: 0 0 0 3.875rem; color: var(--ink3); }
 .tb .reply-card .reply-body { font-size: 0.9375rem; line-height: 1.5; }
 .tb .reply-card .reply-body p { margin: 0 0 0.375rem; }
