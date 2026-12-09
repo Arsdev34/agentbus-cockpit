@@ -640,7 +640,13 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           );
           return;
         }
-        const texts = await loadTexts(sessionId, list.turns);
+        // A failed read comes back as null: its stale texts must not look
+        // complete, and the near-read must try again.
+        const loaded = await loadTexts(sessionId, list.turns).catch((err) => {
+          console.warn(older ? 'Reading older turns failed:' : 'Reading the turns again failed:', err);
+          return null;
+        });
+        const texts = loaded ?? {};
         // A turn settling (running -> finished/failed/stopped) is discovered
         // through several paths -- a streamed event, the end poll, or an
         // events.dropped refresh -- and the job's end has no event of its own.
@@ -649,9 +655,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         // so the Changes and Context tabs follow every path and a settled turn
         // is current without each path having to know to bump.
         const prev = shownRef.current;
+        let moved: string[] = [];
         if (prev && prev.session.id === sessionId && isNewerList(prev.cursor, list)) {
           const was = new Map(prev.session.turnsList.map((t) => [t.id, t.state]));
-          const moved = list.turns.filter((t) => was.has(t.id) && was.get(t.id) !== t.state).map((t) => t.id);
+          moved = list.turns.filter((t) => was.has(t.id) && was.get(t.id) !== t.state).map((t) => t.id);
           if (moved.length > 0) {
             setTurnRev((cur) => {
               const next = { ...cur };
@@ -666,11 +673,27 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
                 ...s,
                 session: { ...s.session, turnsList: keepRows(s.session.turnsList, list.turns) },
                 cursor: { store: list.store, seq: list.seq },
-                texts: Object.keys(texts).length > 0 ? { ...s.texts, ...texts } : s.texts,
+                texts:
+                  loaded === null
+                    ? (() => {
+                        // A failed read must not leave a settled turn with a
+                        // stale text that looks complete: drop the moved
+                        // turns' texts, so Copy waits for the retry.
+                        const next = { ...s.texts };
+                        for (const id of moved) delete next[id];
+                        return next;
+                      })()
+                    : Object.keys(texts).length > 0
+                      ? { ...s.texts, ...texts }
+                      : s.texts,
                 older: !!list.older,
               }
             : s
         );
+        if (loaded === null) {
+          // The dropped texts may be read again.
+          for (const id of moved) nearReads.current.delete(`${sessionId}\n${id}`);
+        }
       })
       .catch((err) => console.warn(older ? 'Reading older turns failed:' : 'Reading the turns again failed:', err))
       .finally(() => {
@@ -1678,9 +1701,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         // A "!" line's output: text too, so from the single turn.
         output: text?.output ?? t.output,
         // The reply is complete when it comes from the loaded texts or the
-        // turn's detail; a recorded row without them shows only the row's
-        // short preview, so Copy must wait until the full reply is loaded.
-        replyTruncated: !text?.reply && !detail?.agentResponse,
+        // turn's detail; otherwise the row holds the reply, and the row's
+        // own flag knows whether it is a short preview or the whole reply.
+        replyTruncated: (text?.reply ?? detail?.agentResponse) ? false : (t.replyTruncated ?? false),
       };
       const turn = detail ? { ...row, detail } : row;
       now.set(t.id, { row: t, text, detail, turn });
