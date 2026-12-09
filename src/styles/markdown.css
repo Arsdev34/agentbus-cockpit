@@ -40,8 +40,9 @@
 .md-reply .md-file { cursor: default; }
 .md-reply .md-file .md-file-path { color: var(--ink3); font-size: 0.85em; }
 
-/* A copy button for the whole reply: appears on hover, out of the text's way. */
-.m-agent { position: relative; }
-.m-agent > .copy { position: absolute; top: 0.25rem; right: 0.25rem; opacity: 0; }
+/* A copy button for the whole reply: its own row under the reply, so it
+   never covers a fenced block's copy button. Shows on hover or focus. */
+.m-copy-row { display: flex; justify-content: flex-end; height: 0; opacity: 0; overflow: hidden; }
+.m-reply:hover .m-copy-row, .m-reply:focus-within .m-copy-row { height: auto; opacity: 1; }
 .m-agent:hover > .copy, .m-agent > .copy:focus-visible { opacity: 1; }
 .m-agent > .copy .copy-ok { white-space: nowrap; }

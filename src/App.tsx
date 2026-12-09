@@ -1677,6 +1677,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         answers: text?.replies ?? detail?.answers ?? t.answers,
         // A "!" line's output: text too, so from the single turn.
         output: text?.output ?? t.output,
+        // The reply is complete when it comes from the loaded texts or the
+        // turn's detail; a recorded row without them shows only the row's
+        // short preview, so Copy must wait until the full reply is loaded.
+        replyTruncated: !text?.reply && !detail?.agentResponse,
       };
       const turn = detail ? { ...row, detail } : row;
       now.set(t.id, { row: t, text, detail, turn });
