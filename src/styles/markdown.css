@@ -39,3 +39,9 @@
 /* A link to a local file is not a browser link: its words, then its path, quiet; the full path on hover. */
 .md-reply .md-file { cursor: default; }
 .md-reply .md-file .md-file-path { color: var(--ink3); font-size: 0.85em; }
+
+/* A copy button for the whole reply: appears on hover, out of the text's way. */
+.m-agent { position: relative; }
+.m-agent > .copy { position: absolute; top: 0.25rem; right: 0.25rem; opacity: 0; }
+.m-agent:hover > .copy, .m-agent > .copy:focus-visible { opacity: 1; }
+.m-agent > .copy .copy-ok { white-space: nowrap; }

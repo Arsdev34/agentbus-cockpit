@@ -15,7 +15,7 @@ import { sessionAgent } from '../data/sessionAgent';
 import { modeRefused } from '../data/agentMode';
 import { bangLine, commandEnded, turnCommand } from '../data/commands';
 import { TitleEdit } from './TitleEdit';
-import { ArrowDownIcon, ChevIcon, DownIcon, MODE_TIP, PencilIcon, SessionStatus } from './Icons';
+import { ArrowDownIcon, ChevIcon, CopyButton, DownIcon, MODE_TIP, PencilIcon, SessionStatus } from './Icons';
 import { CommandLine } from './CommandLine';
 import { ApiCommand } from '../data/jobs';
 import { ShellEntry } from './ShellEntry';
@@ -694,6 +694,8 @@ const TurnBlock = React.memo(function TurnBlock({
           <div className={`m-agent md-reply${detail ? '' : ' preview'}`}>
             {/* The agent's reply is markdown, shown formatted. The turn panel keeps it raw. */}
             <Markdown text={answer} cut={answerCut} files={files} />
+            {/* Copy the reply's markdown source, not the rendered HTML. */}
+            <CopyButton text={answer} copiedLabel="Copied" />
           </div>
         )}
 

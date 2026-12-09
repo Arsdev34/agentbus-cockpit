@@ -78,7 +78,7 @@ export const MachinesNavIcon = Server;
 export const SettingsNavIcon = Settings;
 export const FeedbackNavIcon = MessageSquare;
 
-export const CopyButton: React.FC<{ text: string }> = ({ text }) => {
+export const CopyButton: React.FC<{ text: string; copiedLabel?: string }> = ({ text, copiedLabel }) => {
   const [copied, setCopied] = React.useState(false);
 
   const handleCopy = (e: React.MouseEvent) => {
@@ -89,8 +89,14 @@ export const CopyButton: React.FC<{ text: string }> = ({ text }) => {
   };
 
   return (
-    <button className="copy" onClick={handleCopy} title={copied ? 'Copied!' : 'Copy to clipboard'} aria-label="Copy">
-      {copied ? <TickIcon /> : <CopyIcon />}
+    <button
+      type="button"
+      className="copy"
+      onClick={handleCopy}
+      title={copied ? (copiedLabel ?? 'Copied!') : 'Copy to clipboard'}
+      aria-label={copied ? (copiedLabel ?? 'Copied') : 'Copy'}
+    >
+      {copied ? (copiedLabel ? <span className="copy-ok">{copiedLabel}</span> : <TickIcon />) : <CopyIcon />}
     </button>
   );
 };
