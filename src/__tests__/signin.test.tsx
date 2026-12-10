@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Cockpit, resetSignInCode } from '../Cockpit';
-import { SIGN_IN_EXPIRED } from '../data/connection';
+import { CHECK_TIMEOUT_MS, exchangeSignInCode, SIGN_IN_EXPIRED } from '../data/connection';
 import { ev, flush, render } from './helpers';
 
 // The cockpit served by agentbus up: index.html carries the marker, the API
@@ -89,6 +89,7 @@ beforeEach(() => {
   resetSignInCode();
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   served(false);
   window.history.replaceState(null, '', '/');
@@ -174,5 +175,53 @@ describe('From the dev server', () => {
     expect(r.container.querySelector('.connect-hint')?.textContent).toContain('the file token in the data folder agentbus up printed when it started');
     expect(r.container.querySelector('.connect-hint')?.textContent).not.toContain('For a new sign-in link');
     r.unmount();
+  });
+});
+
+describe('exchangeSignInCode timeouts', () => {
+  const ADDR = 'http://127.0.0.1:8787';
+
+  it('times out with the timeout sentence when fetch never answers', async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      })),
+    );
+    const pending = exchangeSignInCode(ADDR, CODE);
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+    expect(aborted).toBe(true);
+    expect(await pending).toEqual({
+      error: `AgentBus at ${ADDR} did not answer within ${CHECK_TIMEOUT_MS / 1000} seconds.`,
+    });
+  });
+
+  it('times out when the response headers arrive but the body never ends', async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string, init?: RequestInit) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+        });
+        return {
+          status: 200,
+          ok: true,
+          json: () => new Promise<unknown>(() => {}),
+        } as unknown as Response;
+      }),
+    );
+    const pending = exchangeSignInCode(ADDR, CODE);
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+    expect(aborted).toBe(true);
+    expect(await pending).toEqual({
+      error: `AgentBus at ${ADDR} did not answer within ${CHECK_TIMEOUT_MS / 1000} seconds.`,
+    });
   });
 });

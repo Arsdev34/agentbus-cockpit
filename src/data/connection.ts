@@ -159,25 +159,42 @@ export const SIGN_IN_EXPIRED =
   'The sign-in link was already used or has expired. Run `agentbus open` for a new one.';
 
 // Trades the code for the token, once (POST /api/v0/signin). Returns the
-// token, or a plain sentence saying what went wrong.
+// token, or a plain sentence saying what went wrong. The fetch and the body
+// read share one 10-second limit, as checkConnection does.
 export async function exchangeSignInCode(
   address: string,
   code: string
 ): Promise<{ token: string } | { error: string }> {
-  let res: Response;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<{ error: string }>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ error: `AgentBus at ${address} did not answer within ${CHECK_TIMEOUT_MS / 1000} seconds.` });
+    }, CHECK_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([exchange(address, code, controller.signal), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function exchange(
+  address: string,
+  code: string,
+  signal: AbortSignal
+): Promise<{ token: string } | { error: string }> {
+  let res: Response;
   try {
     res = await fetch(`${address}/api/v0/signin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ code }),
-      signal: controller.signal,
+      signal,
     });
   } catch {
     return { error: `Cannot reach AgentBus at ${address}. Is \`agentbus up\` still running?` };
-  } finally {
-    clearTimeout(timer);
   }
   if (res.status === 401) return { error: SIGN_IN_EXPIRED };
   if (!res.ok) return { error: `AgentBus at ${address} answered ${res.status} to the sign-in link.` };
