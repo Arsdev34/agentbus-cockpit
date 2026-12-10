@@ -43,6 +43,11 @@
 /* A copy button for the whole reply: its own row under the reply, so it
    never covers a fenced block's copy button. Shows on hover or focus. */
 .m-copy-row { display: flex; justify-content: flex-end; height: 0; opacity: 0; overflow: hidden; }
-.m-reply:hover .m-copy-row, .m-reply:focus-within .m-copy-row { height: auto; opacity: 1; }
-.m-agent:hover > .copy, .m-agent > .copy:focus-visible { opacity: 1; }
-.m-agent > .copy .copy-ok { white-space: nowrap; }
+.m-copy-row .copy { width: auto; min-width: 1.25rem; height: 1.25rem; padding: 0 0.375rem; }
+.m-copy-row .copy-ok { white-space: nowrap; }
+.md-reply:hover .m-copy-row, .md-reply:focus-within .m-copy-row { height: auto; opacity: 1; }
+
+/* Touch: there is no hover, so the copy row stays visible. */
+@media (hover: none) {
+  .m-copy-row { height: auto; opacity: 1; }
+}

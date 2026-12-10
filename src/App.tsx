@@ -540,6 +540,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         if (hit) out[t.id] = hit;
         else if (load && (want ? want.has(t.id) : eager.has(t.id) || !ended)) missing.push({ id: t.id, ended });
       }
+      let failed = false;
       if (load && missing.length > 0) {
         await inBatches(
           missing,
@@ -554,11 +555,12 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
               if (ended) cache[`${sessionId}\n${id}`] = text;
             } catch (err) {
               console.warn(`Reading turn ${id} text failed:`, err);
+              failed = true;
             }
           }
         );
       }
-      return out;
+      return failed ? null : out;
     },
     [dataSource]
   );
@@ -1606,7 +1608,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       }
       // Each shown turn's text comes from the single turn; load it before
       // the turns go on screen, so they show with their prompt and reply.
-      const texts = await loadTexts(sessionId, list.turns);
+      const texts = (await loadTexts(sessionId, list.turns)) ?? {};
       if (!active) return;
       // Events streamed while the turns were in flight join their turn; one
       // that changed the list after its cursor reads the list again.
