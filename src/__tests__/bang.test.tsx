@@ -6,7 +6,7 @@
 // one before it.
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ConvoColumn, editText } from '../components/ConvoColumn';
+import { authorHarnesses, ConvoColumn, editText } from '../components/ConvoColumn';
 import { sessionAgent } from '../data/sessionAgent';
 import { bangLine, turnCommand } from '../data/commands';
 import { LiveDataSource } from '../data/LiveDataSource';
@@ -201,6 +201,26 @@ describe('a turn of the shell agent in the chat', () => {
 
   it('leaves the conversation on the agent before it (an older service, whose row names no agent of its own)', () => {
     expect(sessionAgent({}, [turn(), ran]).id).toBe('ag_claude');
+  });
+
+  it('the author harnesses are the recorded ones of the turns being applied, past commands and a deleted saved agent', () => {
+    // ag_builder was deleted: the saved list no longer has it, but the turn
+    // recorded its harness.
+    const built = turn({ id: 'T1', agent: 'claude', agentId: 'ag_builder' });
+    expect(authorHarnesses([built, ran], ['T1', 't_bang'], [{ id: 'ag_claude', harness: 'claude' }])).toEqual(['claude']);
+    expect(authorHarnesses([built], ['T1'], undefined)).toEqual(['claude']);
+    // An older record without the harness: the saved agent names it.
+    const old = turn({ id: 'T1', agent: undefined, agentId: 'ag_cx' });
+    expect(authorHarnesses([old], ['T1'], [{ id: 'ag_cx', harness: 'codex' }])).toEqual(['codex']);
+    // A later turn not being applied (a review) does not count.
+    const review = turn({ id: 'T2', turnNumber: 2, agent: 'codex', agentId: 'ag_cx' });
+    expect(authorHarnesses([built, review], ['T1'])).toEqual(['claude']);
+    // Several authors, each once.
+    expect(authorHarnesses([built, review, turn({ id: 'T3', turnNumber: 3, agent: 'claude' })], ['T1', 'T2', 'T3'])).toEqual(['claude', 'codex']);
+    // Nothing being applied, or its turns not loaded: no author, never the latest turn.
+    expect(authorHarnesses([built, review], [])).toEqual([]);
+    expect(authorHarnesses([built], ['T9'])).toEqual([]);
+    expect(authorHarnesses([], ['T1'])).toEqual([]);
   });
 
   it('reads as a command from the turn record', () => {

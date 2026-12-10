@@ -347,6 +347,27 @@ export function selectsText(el: Element): boolean {
   return (!!sel.anchorNode && el.contains(sel.anchorNode)) || (!!sel.focusNode && el.contains(sel.focusNode));
 }
 
+// The harnesses of the agents that wrote the changes being applied, for the
+// Review note that warns when the reviewer shares one. applying is the
+// preview's turns (every turn whose changes Apply would carry), not the
+// latest turn: Review asks in the same session, so the latest turn may be a
+// reviewer's. A turn not loaded adds nothing. Each turn's recorded harness,
+// so a saved agent deleted since still counts; an older record without it is
+// resolved through the saved agent that ran it.
+export function authorHarnesses(
+  turns: Turn[],
+  applying: readonly string[],
+  saved?: Pick<SavedAgent, 'id' | 'harness'>[]
+): string[] {
+  const out = new Set<string>();
+  for (const t of turns) {
+    if (!applying.includes(t.id) || t.agent === SHELL_HARNESS) continue;
+    const h = t.agent || (t.agentId ? saved?.find((a) => a.id === t.agentId)?.harness ?? t.agentId : '');
+    if (h) out.add(h);
+  }
+  return [...out];
+}
+
 // The text Edit puts back in the box for a queued message. A command goes
 // back with its "!": one sent from this page kept it, and one read from the
 // record holds only its line, so it gets it back whatever the line starts

@@ -151,6 +151,12 @@ describe('the apply panel', () => {
     const bar = all.find(([sel]) => sel === '.apply-panel .ap-actions')?.[1] ?? '';
     expect(bar).toMatch(/flex:\s*none/);
     expect(bar).not.toMatch(/sticky/);
+    // The buttons sit on one row that never wraps; a note goes on its own line under it.
+    for (const sel of ['.apply-panel .ap-row', '.apply-panel .ap-review']) {
+      const body = all.find(([s]) => s === sel)?.[1] ?? '';
+      expect(body).toMatch(/display:\s*flex/);
+      expect(body).not.toMatch(/flex-wrap/);
+    }
     // #d-body is the one area that scrolls, as in every other panel.
     expect(all.find(([sel]) => sel === '#d-body')?.[1]).toMatch(/overflow-y:\s*auto/);
   });

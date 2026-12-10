@@ -743,10 +743,13 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 /* The apply preview in the right panel, and a turn's Changes tab. */
 .apply-panel .ap-conflicts { margin: 0 0 0.625rem; }
 /* The bar is the panel's foot, outside #d-body, so the file list scrolls above it and never under it. */
-.apply-panel .ap-actions { flex: none; padding: 0.625rem 1.5rem; background: var(--panel); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 0.5rem; }
+.apply-panel .ap-actions { flex: none; padding: 0.625rem 1.5rem; background: var(--panel); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 0.375rem; }
 /* Review controls, Discard and Apply on one line; the picker shrinks last. */
+.apply-panel .ap-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .apply-panel .ap-review { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
 .apply-panel .ap-review .ctl-select { max-width: 8.5rem; min-width: 0; }
+/* The reviewer runs on the author's harness: one muted line under the buttons, wrapping only when narrow. */
+.apply-panel .ap-review-note { margin: 0; font-size: var(--fs-xs); color: var(--ink3); }
 /* Discard sits with Apply on the right; the confirm takes their place. */
 .apply-panel .ap-actions .ap-right,
 .apply-panel .ap-actions .ap-confirm { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; flex: none; }

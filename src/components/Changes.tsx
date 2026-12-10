@@ -4,7 +4,7 @@ import { ApplyPreview, ApplyState, DiscardState, TurnChangesPage, TurnDiff, Turn
 import { PanelHead } from './PanelHead';
 import { Button, Select } from './Controls';
 import { Loading, Notice } from './Notice';
-import { SESSION } from '../words';
+import { harnessName, SESSION } from '../words';
 
 // A file as a turn's diff or the apply preview lists it. The preview counts
 // its lines; a turn's diff is counted here.
@@ -303,9 +303,13 @@ interface ApplyPanelProps {
   // chosen from options -- and switches the picker beside Send to it; the
   // person presses Send. A shortcut, not a separate action: nothing is sent
   // here. options are the agents to offer, defaultAgent the one shown first.
+  // authorHarnesses are the harnesses of the agents that wrote the changes
+  // being applied: a reviewer on any of them gets a note under the action bar
+  // (the button stays enabled).
   review?: {
-    options: { id: string; name: string }[];
+    options: { id: string; name: string; harness?: string }[];
     defaultAgent: string;
+    authorHarnesses?: string[];
     onReview: (agentId: string) => void;
     // After an Update reports files changed on both sides, the Review button
     // becomes Merge: AgentBus puts both sides in those files between conflict
@@ -601,6 +605,14 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, r
   const canUpdate =
     !!update && conflicts.some((c) => !c.markers) && !pending && !updating && !discarding && !tooBig;
   const reviewerName = reviewers.find((o) => o.id === reviewerId)?.name ?? 'the agent';
+  // The picked reviewer runs on the author's harness: a review from the same
+  // harness is not independent. Harness, not vendor: a Claude Code agent can
+  // run an OpenRouter model. Merge asks for work, not a check, so no note there.
+  const pickedHarness = reviewers.find((o) => o.id === reviewerId)?.harness;
+  const sameHarness =
+    !canMerge && pickedHarness && review?.authorHarnesses?.includes(pickedHarness) ? pickedHarness : '';
+  // One already saved on a harness none of the authors used: pick it; none: add one.
+  const otherSaved = reviewers.some((o) => !!o.harness && !review?.authorHarnesses?.includes(o.harness));
 
   return (
     <section id="right" className="apply-panel">
@@ -712,78 +724,87 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, r
       {/* The bar stays at the panel's foot; the list above it scrolls in #d-body. */}
       {!tooBig && !applied && has && (apply || canReview || discard || update) && (
         <div className="ap-actions">
-          {canReview && !confirming && (
-            <span className="ap-review">
-              <Select
-                name="reviewer"
-                variant="quiet"
-                label="Agent to review these changes"
-                title="Agent to review these changes"
-                value={reviewerId}
-                options={reviewers.map((o) => ({ value: o.id, label: o.name }))}
-                onChange={setReviewer}
-                align="right"
-              />
-              {canMerge ? (
-                <Button
-                  kind="secondary"
-                  className="ap-merge-go"
-                  disabled={merging || pending || waitingOn === gen.current}
-                  onClick={() => doMerge(reviewerId, mergeFiles!, mergeCall)}
-                >
-                  {merging ? 'Merging…' : 'Merge'}
+          {/* The buttons keep one line; the same-harness note goes under it. */}
+          <div className="ap-row">
+            {canReview && !confirming && (
+              <span className="ap-review">
+                <Select
+                  name="reviewer"
+                  variant="quiet"
+                  label="Agent to review these changes"
+                  title="Agent to review these changes"
+                  value={reviewerId}
+                  options={reviewers.map((o) => ({ value: o.id, label: o.name }))}
+                  onChange={setReviewer}
+                  align="right"
+                />
+                {canMerge ? (
+                  <Button
+                    kind="secondary"
+                    className="ap-merge-go"
+                    disabled={merging || pending || waitingOn === gen.current}
+                    onClick={() => doMerge(reviewerId, mergeFiles!, mergeCall)}
+                  >
+                    {merging ? 'Merging…' : 'Merge'}
+                  </Button>
+                ) : (
+                  <Button kind="secondary" onClick={() => review?.onReview(reviewerId)}>
+                    Review
+                  </Button>
+                )}
+              </span>
+            )}
+            {confirming ? (
+              // The question in place, no pop-up window: Discard N files?
+              <span className="ap-confirm" role="group" aria-label="Discard changes">
+                <span className="ap-confirm-q">Discard {files(changedCount)}?</span>
+                <Button kind="secondary" className="ap-discard-no" onClick={() => setConfirming(false)} disabled={discarding}>
+                  Cancel
                 </Button>
-              ) : (
-                <Button kind="secondary" onClick={() => review?.onReview(reviewerId)}>
-                  Review
+                <Button kind="secondary" className="ap-discard-go" onClick={doDiscard} disabled={discarding}>
+                  {discarding ? 'Discarding…' : 'Discard'}
                 </Button>
-              )}
-            </span>
-          )}
-          {confirming ? (
-            // The question in place, no pop-up window: Discard N files?
-            <span className="ap-confirm" role="group" aria-label="Discard changes">
-              <span className="ap-confirm-q">Discard {files(changedCount)}?</span>
-              <Button kind="secondary" className="ap-discard-no" onClick={() => setConfirming(false)} disabled={discarding}>
-                Cancel
-              </Button>
-              <Button kind="secondary" className="ap-discard-go" onClick={doDiscard} disabled={discarding}>
-                {discarding ? 'Discarding…' : 'Discard'}
-              </Button>
-            </span>
-          ) : (
-            <span className="ap-right">
-              {update && !mergeFiles && (
-                <Button
-                  kind="secondary"
-                  className="ap-update"
-                  disabled={!canUpdate}
-                  title="Bring your folder's current changes into this copy, then apply only this conversation's work"
-                  onClick={doUpdate}
-                >
-                  {updating ? 'Updating…' : 'Update from my folder'}
-                </Button>
-              )}
-              {discard && (
-                <Button
-                  kind="secondary"
-                  className="ap-discard"
-                  disabled={!canDiscard}
-                  title="Drop these changes and reset the copy"
-                  onClick={() => {
-                    setDiscardError(null);
-                    setConfirming(true);
-                  }}
-                >
-                  Discard
-                </Button>
-              )}
-              {apply && (
-                <Button kind="primary" accent className="ap-apply" disabled={!canApply} onClick={doApply} title="Apply these changes to your folder">
-                  {pending ? 'Applying…' : 'Apply'}
-                </Button>
-              )}
-            </span>
+              </span>
+            ) : (
+              <span className="ap-right">
+                {update && !mergeFiles && (
+                  <Button
+                    kind="secondary"
+                    className="ap-update"
+                    disabled={!canUpdate}
+                    title="Bring your folder's current changes into this copy, then apply only this conversation's work"
+                    onClick={doUpdate}
+                  >
+                    {updating ? 'Updating…' : 'Update from my folder'}
+                  </Button>
+                )}
+                {discard && (
+                  <Button
+                    kind="secondary"
+                    className="ap-discard"
+                    disabled={!canDiscard}
+                    title="Drop these changes and reset the copy"
+                    onClick={() => {
+                      setDiscardError(null);
+                      setConfirming(true);
+                    }}
+                  >
+                    Discard
+                  </Button>
+                )}
+                {apply && (
+                  <Button kind="primary" accent className="ap-apply" disabled={!canApply} onClick={doApply} title="Apply these changes to your folder">
+                    {pending ? 'Applying…' : 'Apply'}
+                  </Button>
+                )}
+              </span>
+            )}
+          </div>
+          {sameHarness && !confirming && (
+            <p className="ap-review-note">
+              Same harness as the author ({harnessName(sameHarness)}). {otherSaved ? 'Pick' : 'Add'} an agent from another vendor for
+              an independent review.
+            </p>
           )}
         </div>
       )}
