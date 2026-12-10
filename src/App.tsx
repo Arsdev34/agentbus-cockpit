@@ -611,13 +611,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           );
           return;
         }
-        // A failed read comes back as null: its stale texts must not look
-        // complete, and the near-read must try again.
-        const loaded = await loadTexts(sessionId, list.turns).catch((err) => {
-          console.warn(older ? 'Reading older turns failed:' : 'Reading the turns again failed:', err);
-          return null;
-        });
-        const texts = loaded ?? {};
+        const texts = await loadTexts(sessionId, list.turns);
         // A turn settling (running -> finished/failed/stopped) is discovered
         // through several paths -- a streamed event, the end poll, or an
         // events.dropped refresh -- and the job's end has no event of its own.
@@ -638,6 +632,11 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
             });
           }
         }
+        // A failed fetch leaves a moved turn without a text: its stale
+        // running-turn reply must not look complete, and the near-read must
+        // try again.
+        const missed = moved.filter((id) => !(id in texts));
+        for (const id of missed) nearReads.current.delete(`${sessionId}\n${id}`);
         setShown((s) =>
           s && s.session.id === sessionId && isNewerList(s.cursor, list)
             ? {
@@ -645,26 +644,17 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
                 session: { ...s.session, turnsList: keepRows(s.session.turnsList, list.turns) },
                 cursor: { store: list.store, seq: list.seq },
                 texts:
-                  loaded === null
+                  Object.keys(texts).length > 0 || missed.length > 0
                     ? (() => {
-                        // A failed read must not leave a settled turn with a
-                        // stale text that looks complete: drop the moved
-                        // turns' texts, so Copy waits for the retry.
-                        const next = { ...s.texts };
-                        for (const id of moved) delete next[id];
+                        const next = { ...s.texts, ...texts };
+                        for (const id of missed) delete next[id];
                         return next;
                       })()
-                    : Object.keys(texts).length > 0
-                      ? { ...s.texts, ...texts }
-                      : s.texts,
+                    : s.texts,
                 older: !!list.older,
               }
             : s
         );
-        if (loaded === null) {
-          // The dropped texts may be read again.
-          for (const id of moved) nearReads.current.delete(`${sessionId}\n${id}`);
-        }
       })
       .catch((err) => console.warn(older ? 'Reading older turns failed:' : 'Reading the turns again failed:', err))
       .finally(() => {

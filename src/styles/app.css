@@ -227,6 +227,10 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .c-from { color: var(--ink3); font-size: var(--fs-s); margin-top: 0.3125rem; }
 .copy { display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 0.3125rem; color: var(--ink3); vertical-align: middle; }
 .copy:hover { background: var(--hover); color: var(--ink); }
+/* Inside the reply's copy row the button may show the "Copied" label:
+   let it grow instead of clipping the label. */
+.m-copy-row .copy { width: auto; min-width: 1.25rem; padding: 0 0.375rem; }
+.m-copy-row .copy .copy-ok { white-space: nowrap; }
 
 /* A turn in the conversation: no card. Prompt, plain checked lines, answer, one foot line. */
 .c-in { padding: 0 1.5rem; }

@@ -41,8 +41,12 @@
 .md-reply .md-file .md-file-path { color: var(--ink3); font-size: 0.85em; }
 
 /* A copy button for the whole reply: its own row under the reply, so it
-   never covers a fenced block's copy button. Shows on hover or focus. */
-.m-copy-row { display: flex; justify-content: flex-end; height: 0; opacity: 0; overflow: hidden; }
-.m-reply:hover .m-copy-row, .m-reply:focus-within .m-copy-row { height: auto; opacity: 1; }
-.m-agent:hover > .copy, .m-agent > .copy:focus-visible { opacity: 1; }
-.m-agent > .copy .copy-ok { white-space: nowrap; }
+   never covers a fenced block's copy button. The row always keeps its
+   place in the flow, so showing the button on hover or focus never
+   shifts the turns below; on touch devices (no hover) it stays visible. */
+.m-copy-row { display: flex; justify-content: flex-end; }
+.m-copy-row .copy { opacity: 0; }
+.md-reply:hover .m-copy-row .copy, .md-reply:focus-within .m-copy-row .copy { opacity: 1; }
+@media (hover: none) {
+  .m-copy-row .copy { opacity: 1; }
+}
