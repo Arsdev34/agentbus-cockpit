@@ -114,7 +114,7 @@ describe('The API key agent form', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(createAgent).toHaveBeenCalledWith({ name: 'Claude Code', harness: 'claude', access: 'api' });
+    expect(createAgent).toHaveBeenCalledWith({ name: 'Claude Code', harness: 'claude', access: 'api', mode: 'direct' });
   });
 });
 
@@ -150,7 +150,7 @@ describe('The models of an API key agent', () => {
     await flush();
     await flush();
     expect(loadModels).toHaveBeenLastCalledWith('claude', 'api', true);
-    expect(container.querySelector('.ad-models')?.textContent).toContain("1 model");
+    expect(container.querySelector('.ad-models')?.textContent).toContain('List updated');
     expect(container.innerHTML).not.toContain(FAKE_ANTH);
   });
 });

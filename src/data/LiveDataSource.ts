@@ -1,7 +1,6 @@
 import { readOutcome, WorkspaceOutcome } from './outcome';
 import { messageOf, MessageState, sentOf, STEER_API, takesSteer } from './steer';
 import { sessionAgentBody, takesSessionAgent } from './sessionAgent';
-import { takesAgentMode } from './agentMode';
 import { opensOwnWorkspace, sessionStartBody } from './sessionStart';
 import {
   QueuedTurn,
@@ -1219,11 +1218,6 @@ export class LiveDataSource implements DataSource {
   // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts).
   async takesSessionAgent(): Promise<boolean> {
     return takesSessionAgent(await this.describe());
-  }
-
-  // Whether agents keep a mode (data/agentMode.ts).
-  async takesAgentMode(): Promise<boolean> {
-    return takesAgentMode(await this.describe());
   }
 
   async getVersion(): Promise<VersionInfo> {

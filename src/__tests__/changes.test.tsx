@@ -5,13 +5,13 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, TURN_END_POLL_MS } from '../App';
-import { UPDATE_WAITING, ApplyPanel, groupByFolder, MERGE_REQUEST, REVIEW_REQUEST, TOO_BIG, TurnChangesTab, turnTooBig } from '../components/Changes';
+import { UPDATE_WAITING, ApplyPanel, FileChange, groupByFolder, MERGE_REQUEST, REVIEW_REQUEST, TOO_BIG, TurnChangesTab, turnTooBig } from '../components/Changes';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { ApplyPreview, ApplyState, DiscardState, TurnChangesPage, TurnDiff, UpdateState } from '../types';
+import { ApplyPreview, ApplyState, DiscardState, Turn, TurnChangesPage, TurnDiff, UpdateState } from '../types';
 // getWorkspaceChanges/applyWorkspace/discardWorkspace act on the session's
 // workspace; these tests build sessions without a workspace field, so the
 // cockpit falls back to the session id ('c1') as the workspace.
-import { click, ev, flush, liveReplay, panelOpen, render, untilAdvanced } from './helpers';
+import { choose, click, ev, flush, liveReplay, panelOpen, render, untilAdvanced } from './helpers';
 import type { WorkspaceOutcome } from '../data/outcome';
 
 // A test that fakes the clock gets the real one back after it.
@@ -1154,6 +1154,134 @@ describe('Update from my folder', () => {
     expect(REVIEW_REQUEST).not.toMatch(/turn \d/);
   });
 
+  // Harness is compared, not vendor: a Claude Code agent can run an
+  // OpenRouter model, so the note names the harness.
+  // Codex is saved too, so the note says to pick it.
+  const SAME_HARNESS = 'Same harness as the author (Claude Code). Pick an agent from another vendor for an independent review.';
+  const sameHarnessReview = () => ({
+    options: [
+      { id: 'cl', name: 'Claude', harness: 'claude' },
+      { id: 'cx', name: 'Codex', harness: 'codex' },
+    ],
+    defaultAgent: 'cl',
+    authorHarnesses: ['claude'],
+    onReview: vi.fn(),
+    onMerge: vi.fn(),
+  });
+
+  it('a reviewer on the author\'s harness gets one note under the action bar; Review stays enabled', async () => {
+    const review = sameHarnessReview();
+    const r = await render(<ApplyPanel preview={preview} apply={vi.fn()} review={review} />);
+    // Its own line in the bar, under the button row: never inside the
+    // Review controls, so the buttons keep one line as before.
+    const bar = r.container.querySelector('.ap-actions')!;
+    const note = bar.querySelector('.ap-review-note')!;
+    expect(note.textContent).toBe(SAME_HARNESS);
+    expect(note.parentElement).toBe(bar);
+    expect(bar.lastElementChild).toBe(note);
+    expect(r.container.querySelector('.ap-review')!.textContent).not.toContain('Same harness');
+    const row = bar.querySelector(':scope > .ap-row')!;
+    expect(row.contains(button(r.container, 'Review')!)).toBe(true);
+    expect(row.contains(button(r.container, 'Apply')!)).toBe(true);
+    expect(button(r.container, 'Review')!.disabled).toBe(false);
+    await click(button(r.container, 'Review')!);
+    expect(review.onReview).toHaveBeenCalledWith('cl');
+    r.unmount();
+  });
+
+  it('no note for a reviewer on another harness, and none without an author harness', async () => {
+    const r = await render(<ApplyPanel preview={preview} apply={vi.fn()} review={{ ...sameHarnessReview(), defaultAgent: 'cx' }} />);
+    expect(r.container.textContent).not.toContain('Same harness as the author');
+    r.unmount();
+    const r2 = await render(<ApplyPanel preview={preview} apply={vi.fn()} review={{ ...sameHarnessReview(), authorHarnesses: [] }} />);
+    expect(r2.container.textContent).not.toContain('Same harness as the author');
+    r2.unmount();
+  });
+
+  it('the note follows the picker, not the default', async () => {
+    const r = await render(<ApplyPanel preview={preview} apply={vi.fn()} review={{ ...sameHarnessReview(), defaultAgent: 'cx' }} />);
+    expect(r.container.textContent).not.toContain('Same harness as the author');
+    await choose(r.container, 'reviewer', 'cl');
+    expect(r.container.textContent).toContain(SAME_HARNESS);
+    await choose(r.container, 'reviewer', 'cx');
+    expect(r.container.textContent).not.toContain('Same harness as the author');
+    r.unmount();
+  });
+
+  // The author is whoever wrote the turns being applied (the preview's
+  // turns), not the latest turn: Review asks in the same session, so after
+  // one review the latest turn is the reviewer's.
+  const SAVED = [
+    { id: 'ag_cl', name: 'Claude', harness: 'claude', access: 'subscription' as const },
+    { id: 'ag_cx', name: 'Codex', harness: 'codex', access: 'subscription' as const },
+  ];
+  const wrote = (id: string, n: number, agent: string, agentId: string): Turn => ({
+    id,
+    sessionId: 'c1',
+    turnNumber: n,
+    startedAt: `2026-11-18T00:0${n}:00Z`,
+    prompt: n === 1 ? 'edit a.txt' : REVIEW_REQUEST,
+    state: 'completed',
+    usage: null,
+    costUsd: null,
+    costComplete: true,
+    agent,
+    agentId,
+  });
+  async function openReview(turns: Turn[], applying: string[]) {
+    const { r } = await open({
+      getTurns: async () => ({ turns }),
+      listAgents: async () => SAVED,
+      sendMessage: vi.fn(),
+      getWorkspaceChanges: vi.fn(async () => ({ ...preview, turn: applying[applying.length - 1], turns: applying })),
+      applyWorkspace: vi.fn(),
+    });
+    await click(bar(r.container)!.querySelector('.ab-review'));
+    await flush();
+    return r;
+  }
+  const note = (c: HTMLElement) => c.querySelector('#right .ap-review-note')?.textContent ?? null;
+
+  it('a review turn after the author\'s turn: the note follows the turn being applied', async () => {
+    // T1 written by Claude Code, T2 the review request run by Codex, T1 the
+    // only turn not applied.
+    const r = await openReview([wrote('T1', 1, 'claude', 'ag_cl'), wrote('T2', 2, 'codex', 'ag_cx')], ['T1']);
+    const panel = r.container.querySelector('#right')!;
+    await choose(panel, 'reviewer', 'ag_cl');
+    expect(note(r.container)).toBe(SAME_HARNESS);
+    await choose(panel, 'reviewer', 'ag_cx');
+    expect(note(r.container)).toBeNull();
+    r.unmount();
+  });
+
+  it('two harnesses wrote the unapplied turns: a reviewer on either gets the note', async () => {
+    const r = await openReview([wrote('T1', 1, 'claude', 'ag_cl'), wrote('T2', 2, 'codex', 'ag_cx')], ['T1', 'T2']);
+    const panel = r.container.querySelector('#right')!;
+    // Every saved agent is on an author's harness: Add, not Pick.
+    await choose(panel, 'reviewer', 'ag_cl');
+    expect(note(r.container)).toBe('Same harness as the author (Claude Code). Add an agent from another vendor for an independent review.');
+    await choose(panel, 'reviewer', 'ag_cx');
+    expect(note(r.container)).toBe('Same harness as the author (Codex). Add an agent from another vendor for an independent review.');
+    r.unmount();
+  });
+
+  it('the note says Add when no saved agent is on another harness', async () => {
+    const onlyClaude = { ...sameHarnessReview(), options: [{ id: 'cl', name: 'Claude', harness: 'claude' }] };
+    const r = await render(<ApplyPanel preview={preview} apply={vi.fn()} review={onlyClaude} />);
+    expect(r.container.querySelector('.ap-review-note')!.textContent).toBe(
+      'Same harness as the author (Claude Code). Add an agent from another vendor for an independent review.'
+    );
+    r.unmount();
+  });
+
+  it('no note while Merge stands in for Review', async () => {
+    const markers: ApplyPreview = { ...preview, conflicts: [{ path: 'a.txt', why: 'still holds conflict markers', markers: true }] };
+    const r = await render(<ApplyPanel preview={markers} apply={vi.fn()} review={sameHarnessReview()} />);
+    expect(button(r.container, 'Merge')).not.toBeUndefined();
+    expect(r.container.textContent).not.toContain('Same harness as the author');
+    r.unmount();
+  });
+
   it('no conflicts: the Update button is disabled', async () => {
     const r = await render(<ApplyPanel preview={preview} apply={vi.fn()} update={vi.fn()} />);
     expect(button(r.container, 'Update from my folder')!.disabled).toBe(true);
@@ -1353,5 +1481,21 @@ describe('Review of several folders', () => {
     const r2 = await render(<ApplyPanel preview={nothing} apply={apply} readOutcome={readOutcome} />);
     expect(r2.container.querySelector('.tab-sum')!.textContent).toContain('Nothing to apply');
     r2.unmount();
+  });
+});
+
+describe('A file diff', () => {
+  // "---" and "+++" name the file only above its first hunk. In a hunk they
+  // are a removed line that starts "--" (an SQL comment, a YAML document's
+  // start) and an added line that starts "++" (TOML front matter's fence).
+  it('reads a line in a hunk that starts --- or +++ as removed or added, not as the file header', async () => {
+    const diff = '--- a/m.sql\n+++ b/m.sql\n@@ -1,2 +1,3 @@\n--- old comment\n+-- new comment\n++++\n SELECT 1;\n';
+    const r = await render(<FileChange file={{ path: 'm.sql', change: 'modified', diff }} open />);
+    const lines = (k: string) => Array.from(r.container.querySelectorAll(`.ch-diff .dl.${k}`)).map((l) => l.textContent);
+    expect(lines('meta')).toEqual(['--- a/m.sql', '+++ b/m.sql']);
+    expect(lines('del')).toEqual(['--- old comment']);
+    expect(lines('add')).toEqual(['+-- new comment', '++++']);
+    expect(r.container.querySelector('.ch-count')!.textContent).toBe('+2 −1');
+    r.unmount();
   });
 });

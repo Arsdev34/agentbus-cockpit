@@ -14,7 +14,7 @@ import { App } from '../App';
 import { AgentsDialog } from '../components/AgentsDialog';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { SessionsColumn } from '../components/SessionsColumn';
-import { askedWork } from '../data/askedWork';
+import { runningAsks, workTree } from '../data/tree';
 import { ApiTurn } from '../data/jobs';
 import { createEmptyUsage } from '../data/turns';
 import { Harness, SavedAgent, SessionDetail, SessionSummary, Turn } from '../types';
@@ -73,7 +73,8 @@ describe('1. the status is an icon, the word only in its tooltip', () => {
     // A service that sends no state: no icon.
     expect(icon('c')).toBeNull();
     const text = r.container.querySelector('#sessions [data-session="a"]')!.textContent!;
-    expect(text).toContain('Builder');
+    // No agent or vendor in a row (2026-12-09).
+    expect(text).not.toContain('Builder');
     for (const w of WORDS) expect(text).not.toContain(w);
   });
 
@@ -86,7 +87,7 @@ describe('1. the status is an icon, the word only in its tooltip', () => {
     for (const w of WORDS) expect(head).not.toContain(w);
   });
 
-  it('in Waiting on (0.6.15): each thread is a row with its state as a word in its colour, and no icon', async () => {
+  it('in Waiting on: one level, each row its state as a word in its colour, and no icon', async () => {
     // Chief asked Builder, whose turn waits for approval; Builder asked
     // Reviewer, whose turn is working.
     const sessions = [
@@ -98,23 +99,23 @@ describe('1. the status is an icon, the word only in its tooltip', () => {
       { id: 'B1', session: 'b', agent: 'claude', agent_id: 'ag_builder', folder: '/w', state: 'waiting-for-approval' },
       { id: 'R1', session: 'r', agent: 'codex', agent_id: 'ag_reviewer', folder: '/w', state: 'working' },
     ] as ApiTurn[];
-    const asked = askedWork(sessions, 'chief', (s) => turns.filter((t) => t.session === s));
+    const waits = runningAsks(workTree(sessions, (s) => turns.filter((t) => t.session === s)), 'chief');
     const r = await render(
-      <ConvoColumn session={session({ id: 'chief', first_agent_id: undefined })} selectedTurn={null} onSelectTurn={() => {}} agents={AGENTS} asked={asked} />
+      <ConvoColumn session={session({ id: 'chief', first_agent_id: undefined })} selectedTurn={null} onSelectTurn={() => {}} agents={AGENTS} waits={waits} />
     );
-    const rows = [...r.container.querySelectorAll('.waiting-on .status-row')];
-    // Builder's row, and Reviewer under it as a child row: each state a word in its colour.
-    expect(rows.map((x) => x.querySelector('.row-state')!.textContent)).toEqual(['waiting for approval', 'working']);
-    expect(rows.map((x) => x.getAttribute('data-look'))).toEqual(['warn', 'run']);
+    const rows = [...r.container.querySelectorAll('.waiting-on .wait-row')];
+    // Builder's row only: Reviewer is in Builder's own Waiting on.
+    expect(rows.map((x) => x.querySelector('.wait-state')!.textContent)).toEqual(['waiting for approval']);
+    expect(rows.map((x) => x.querySelector('.wait-state')!.classList.contains('warn'))).toEqual([true]);
     expect(r.container.querySelector('.waiting-on .turn-state')).toBeNull();
   });
 });
 
-describe('2. a command another session ran stays out of the list; an asked agent is listed (0.6.15)', () => {
+describe('2. only the person’s sessions are listed: no asked agent, no command (2026-12-09)', () => {
   const started = (session: string, turn: string, agent: string, harness: string, origin?: unknown) =>
     ev({ session, kind: 'turn.started', turn, text: `do ${session}`, agent: harness, agent_id: agent, folder: '/w', ...(origin ? { origin } : {}) });
 
-  it('lists an asked agent but not a command, and the agent filter stays', async () => {
+  it('lists neither an asked agent nor a command, and the agent filter stays', async () => {
     const lr = liveReplay(
       [
         started('p', 'T1', 'ag_builder', 'claude'),
@@ -128,20 +129,20 @@ describe('2. a command another session ran stays out of the list; an asked agent
     const r = await render(<App dataSource={lr.source} />);
     const listed = () => Array.from(r.container.querySelectorAll('#sessions [data-session]')).map((x) => rowSession(x));
     await until(() => listed().includes('p') && listed().includes('q'), 'the person’s sessions listed');
-    await until(() => listed().includes('c'), 'the asked agent session listed');
+    expect(listed()).not.toContain('c');
     expect(listed()).not.toContain('cmd');
-    // The filter by agent: the reviewer's sessions, its own and the one asked of it.
+    // The filter by agent: the reviewer's own sessions.
     await choose(r.container.querySelector('#sessions')!, 'list_agent', 'ag_reviewer');
     await until(() => !listed().includes('p'), 'only the reviewer’s sessions');
-    expect([...listed()].sort()).toEqual(['c', 'q']);
+    expect([...listed()].sort()).toEqual(['q']);
     await choose(r.container.querySelector('#sessions')!, 'list_agent', '');
     await until(() => listed().includes('p'), 'every agent again');
     // The default session is one the person started, never an asked one.
     expect(['p', 'q']).toContain(shownSession(r.container));
-    // A new turn of the asked session keeps it in the list, once.
+    // A new turn of the asked session keeps it out of the list.
     await act(async () => lr.push(ev({ session: 'c', kind: 'turn.started', turn: 'C2', text: 'again', agent: 'codex', agent_id: 'ag_reviewer', folder: '/w', origin: { kind: 'asked', session: 'p', turn: 'T1' } })));
     await flush();
-    expect(listed().filter((x) => x === 'c')).toEqual(['c']);
+    expect(listed()).not.toContain('c');
     r.unmount();
   });
 });

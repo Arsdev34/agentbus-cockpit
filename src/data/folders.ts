@@ -1,4 +1,6 @@
 import { createContext, useContext } from 'react';
+import { startedByPerson } from './tree';
+import type { SessionSummary } from '../types';
 
 // The last few folders a session was started in, kept in localStorage so they
 // survive the tab: one list per machine (its id, a runner's connector), and
@@ -106,8 +108,12 @@ export const RECENT_KEEP = 10;
 // /api/v0/workspaces): a workspace with no machine is on the service's own
 // machine. With machine given, only that machine's folders; a session whose
 // machine is not known is left out. clean makes two spellings of one path one.
+//
+// Only sessions the person started count (tree.ts startedByPerson, the
+// Sessions list's rule): an asked session or a command names whatever folder
+// its asker worked in, often a copy or a temp folder, never one to offer.
 export function recentFromSessions(
-  sessions: { folder?: string; workspace?: string; started: string }[],
+  sessions: ({ folder?: string; workspace?: string; started: string } & Partial<Pick<SessionSummary, 'origin' | 'agent' | 'first_agent'>>)[],
   clean: (p: string) => string,
   machine?: string,
   machineOf?: (workspace: string) => string | undefined
@@ -116,7 +122,7 @@ export function recentFromSessions(
   const seen = new Set<string>();
   const newest = [...sessions].sort((a, b) => b.started.localeCompare(a.started));
   for (const s of newest) {
-    if (!s.folder || isAgentBusCopy(s.folder)) continue;
+    if (!s.folder || isAgentBusCopy(s.folder) || !startedByPerson({ origin: s.origin, agent: s.agent ?? '', first_agent: s.first_agent })) continue;
     if (machine !== undefined && (!s.workspace || machineOf?.(s.workspace) !== machine)) continue;
     const c = clean(s.folder);
     if (seen.has(c)) continue;

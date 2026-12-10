@@ -418,12 +418,14 @@ export interface AgentFields {
   // given. On PUT, absent keeps the stored one and "" clears it.
   description?: string;
   // Where its sessions run: direct, copy or sandbox (0.6.15, data/agentMode.ts).
-  // Sent only to a service that keeps it.
-  mode?: WorkspaceMode;
+  // Always sent: POST /api/v0/agents requires it.
+  mode: WorkspaceMode;
 }
 
 // A saved agent, from GET /api/v0/agents. A turn names it by id.
-export interface SavedAgent extends AgentFields {
+export interface SavedAgent extends Omit<AgentFields, 'mode'> {
+  // Absent on an agent saved before modes.
+  mode?: WorkspaceMode;
   id: string;
   created?: string;
   updated?: string;
@@ -993,8 +995,6 @@ export interface DataSource {
   // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
   // from the same OpenAPI description. App reads it once, beside steers.
   takesSessionAgent?(): Promise<boolean>;
-  // Whether agents keep a mode (data/agentMode.ts), from the same description.
-  takesAgentMode?(): Promise<boolean>;
   // GET /api/v0/sessions/{id}/messages/{message}: where a message stands
   // (data/steer.ts). null for an answer the cockpit cannot read.
   getMessage?(session: string, message: string): Promise<MessageState | null>;

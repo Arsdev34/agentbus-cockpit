@@ -47,6 +47,16 @@ describe('nextStep', () => {
   it('with one signed in on a machine, says start, on that agent', () => {
     expect(nextStep([CLAUDE, CODEX], subs(), 0, machines(false, true))).toEqual({ kind: 'start', agent: CODEX });
   });
+  it('asks to bring a signed-in machine online before the first session', async () => {
+    const offline = machines(true).map((m) => ({ ...m, online: false }));
+    const step = nextStep([CLAUDE], subs(), 0, offline);
+    expect(step).toEqual({ kind: 'machine-offline', agent: CLAUDE, machines: ['mac'] });
+    const open = vi.fn();
+    const r = await render(<NextStep step={step!} onSignIn={open} />);
+    expect(r.container.textContent).toContain('Bring mac online to run Claude Code');
+    await click(r.container.querySelector('.next-step-go')!);
+    expect(open).toHaveBeenCalledWith('claude');
+  });
   it('where the service keeps no keys and lists no machines, an agent is taken as able to run', () => {
     expect(nextStep([CLAUDE], null, 0, null)).toEqual({ kind: 'start', agent: CLAUDE });
   });

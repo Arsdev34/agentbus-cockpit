@@ -12,7 +12,7 @@ export const PRODUCT = 'AgentBus';
 // What each mode does, one line under the choice: in the New session dialog
 // and in the agent dialog.
 export const MODE_NOTE: Record<WorkspaceMode, string> = {
-  direct: 'Works in your folder as it is, with no copy to apply.',
+  direct: 'Works in your folder, like your terminal.',
   copy: 'Works in a copy. Your folder changes only when you apply.',
   sandbox: 'Works in a copy, under your Sandbox rules.',
 };

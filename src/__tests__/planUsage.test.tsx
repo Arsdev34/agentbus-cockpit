@@ -46,7 +46,7 @@ describe('the plan line', () => {
     expect(planLine({ ...fiveHour, used_percent: 38 }, now)).toBe('5-hour limit · 62% left · resets 14:20');
     expect(shortLine({ ...fiveHour, used_percent: 38 }, now)).toBe('5h · 62% left · 14:20');
     expect(shortLabel({ ...fiveHour, window_minutes: 7 * 24 * 60 })).toBe('7d');
-    expect(planLine(weekly, now)).toBe('Weekly limit · 31% left · resets Fri 09:00');
+    expect(planLine(weekly, now)).toBe(`Weekly limit · 31% left · resets ${new Date(2026, 10, 20, 9, 0).toLocaleDateString([], { weekday: 'short' })} 09:00`);
   });
   it('names other windows by their length, or by the vendor when it gave none', () => {
     expect(windowLabel({ ...fiveHour, window_minutes: 60 })).toBe('1-hour limit');
@@ -122,7 +122,8 @@ describe('the Agents column', () => {
     const bar = barOf(row);
     expect(bar.getAttribute('aria-valuenow')).toBe('31');
     expect((bar.querySelector('i') as HTMLElement).style.width).toBe('31%');
-    expect(bar.getAttribute('title')).toMatch(/^Weekly limit · 31% left · resets \w+ \d\d:\d\d$/);
+    const day = new Date(now.getTime() + 3 * 86400000).toLocaleDateString([], { weekday: 'short' });
+    expect(bar.getAttribute('title')).toBe(`Weekly limit · 31% left · resets ${day} 10:00`);
     expect(bar.getAttribute('aria-label')).toBe(bar.getAttribute('title'));
     expect(row.querySelector('.plan-line')?.textContent).toMatch(/^5h · 62% left · (\w+ )?\d\d:\d\d$/);
     const other = rowOf(r.container, 'codex');

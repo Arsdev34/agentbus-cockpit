@@ -228,7 +228,7 @@ describe('The OpenRouter agent form', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(updateAgent).toHaveBeenCalledWith('a1', { name: 'Old', harness: 'claude', access: 'openrouter', model: 'x/y', key_env: 'MY_OR_KEY', description: '' });
+    expect(updateAgent).toHaveBeenCalledWith('a1', { name: 'Old', harness: 'claude', access: 'openrouter', model: 'x/y', key_env: 'MY_OR_KEY', description: '', mode: 'copy' });
   });
 });
 

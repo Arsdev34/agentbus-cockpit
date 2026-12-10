@@ -72,7 +72,7 @@ export const CallPanel: React.FC<CallPanelProps> = ({ turn, call, tab, onTab, on
           </div>
           <div>
             <span>Latency</span>
-            <b>{res?.latency_ms ? formatDuration(res.latency_ms) : '—'}</b>
+            <b>{formatDuration(res?.latency_ms) || '—'}</b>
           </div>
           <div>
             <span>Stop</span>

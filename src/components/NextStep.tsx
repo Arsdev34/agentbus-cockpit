@@ -32,6 +32,11 @@ export const NextStep: React.FC<{
       act = onSignIn && (() => onSignIn(step.agent.id));
       break;
     }
+    case 'machine-offline':
+      text = `Bring ${step.machines.join(', ')} online to run ${harnessName(step.agent.harness)}, then start a ${SESSION}.`;
+      label = 'Machines';
+      act = onSignIn && (() => onSignIn(step.agent.id));
+      break;
     default:
       text = `Start a ${SESSION}: pick a folder and send a first message.`;
       label = `New ${SESSION}`;

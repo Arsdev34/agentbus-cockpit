@@ -61,28 +61,32 @@ export function usesOwnLogin(access: { kind: string; disabled?: boolean } | unde
   return access?.kind === 'subscription' && !access.disabled;
 }
 
-// OwnSignIn is what the machines report of one tool's own sign-in: the
-// machines where it is signed in, those where it is installed but not, and
-// those where its account is not eligible. checking: the machines that have
-// not reported the tool yet.
+// OwnSignIn is what the machines report of one tool's own sign-in: online
+// machines where it is signed in, installed but not, or ineligible; offline
+// machines that have it; online machines still checking; and online machines
+// whose sign-in cannot be checked.
 export interface OwnSignIn {
   yes: string[];
   no: string[];
   ineligible: string[];
   checking: string[];
+  unknown: string[];
+  offline: string[];
 }
 
 // ownSignIn reads it from the machines' reports. Undefined while nothing is
 // read, or when the service lists no machines.
 export function ownSignIn(harness: string, machines: RunnerInfo[] | null | undefined): OwnSignIn | undefined {
   if (!machines) return undefined;
-  const out: OwnSignIn = { yes: [], no: [], ineligible: [], checking: [] };
+  const out: OwnSignIn = { yes: [], no: [], ineligible: [], checking: [], unknown: [], offline: [] };
   for (const r of machines) {
     if (r.role === 'connector') continue;
     const h = r.harnesses?.find((x) => x.name === harness);
-    // Only a machine that is online is about to report: an offline one
-    // that never reported says nothing, rather than checking for ever.
-    if (r.online && notReported(r, h)) {
+    if (!r.online) {
+      if (h?.found) out.offline.push(r.name);
+      continue;
+    }
+    if (notReported(r, h)) {
       out.checking.push(r.name);
       continue;
     }
@@ -91,6 +95,7 @@ export function ownSignIn(harness: string, machines: RunnerInfo[] | null | undef
     if (l === 'yes') out.yes.push(r.name);
     else if (l === 'no') out.no.push(r.name);
     else if (l === 'ineligible') out.ineligible.push(r.name);
+    else if (h.found) out.unknown.push(r.name);
   }
   return out;
 }
@@ -110,6 +115,8 @@ export function signInOf(
     if (own.yes.length > 0) return { ok: true, title: `${h} is signed in on ${own.yes.join(', ')}` };
     if (own.no.length > 0) return { ok: false, title: `${h} is not signed in on ${own.no.join(', ')}` };
     if (own.ineligible.length > 0) return { ok: false, title: `${h} on ${own.ineligible.join(', ')}: ${ineligibleWords(agent.harness)}` };
+    if (own.checking.length > 0 || own.unknown.length > 0) return undefined;
+    if (own.offline.length > 0) return { ok: false, title: `${h} has no online signed-in machine; ${own.offline.join(', ')} ${own.offline.length === 1 ? 'is' : 'are'} offline` };
     // No machine says either way: nothing to say.
     return undefined;
   }

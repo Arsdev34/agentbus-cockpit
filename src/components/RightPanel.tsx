@@ -716,7 +716,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
                           {callFailed(res) && <span className="bad">{STATE.failed} </span>}
                           <code>{res?.stop_reason || (callFailed(res) ? '' : '—')}</code>
                         </td>
-                        <td className="r">{res?.latency_ms ? formatDuration(res.latency_ms) : '—'}</td>
+                        <td className="r">{formatDuration(res?.latency_ms) || '—'}</td>
                         <td className="r">
                           <Cost usd={res?.cost_usd} complete={res?.cost_complete === true} />
                         </td>

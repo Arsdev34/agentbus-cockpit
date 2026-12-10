@@ -193,7 +193,7 @@ describe('App', () => {
     r.unmount();
   });
 
-  it('R4#1 a session with the empty agent "" shows in Sessions, named after its client, with no agent row', async () => {
+  it('R4#1 a session with the empty agent "" shows in Sessions, with no agent row', async () => {
     const rows: SessionSummary[] = [{
       id: 'plain', agent: '', client: 'claude-cli/2.1.318', title: 'plain', started: '2026-11-05T09:00:00Z',
       last: '2026-11-05T09:10:00Z', open: false, turns: 1, usage: { input_tokens: 1, output_tokens: 0 },
@@ -207,7 +207,8 @@ describe('App', () => {
     await flush();
     await flush();
     expect(r.container.querySelector('#agents .agent')).toBeNull();
-    expect(r.container.querySelector('#sessions [data-session="plain"] .s-ag')?.textContent).toBe('claude-cli');
+    // A row names no agent or vendor (2026-12-09): title, state, time.
+    expect(r.container.querySelector('#sessions [data-session="plain"] .s-ag')).toBeNull();
     expect(r.container.querySelector('#sessions .sess code')?.textContent).toBe('plain');
     expect(shownSession(r.container)).toBe('plain');
     r.unmount();

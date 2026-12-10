@@ -3,7 +3,7 @@ import { FolderInfo, isAgentBusCopy, lastMachine, RECENT_KEEP, recentFolders, sh
 import { agentMode } from '../data/agentMode';
 import { Harness, RunnerInfo, SavedAgent, SessionSetup } from '../types';
 import { agentLine } from './AgentsDialog';
-import { Button, Select } from './Controls';
+import { Button, FieldLabel, Select } from './Controls';
 import { Dialog, DialogActions } from './Dialog';
 import { CloseIcon, PlusIcon } from './Icons';
 import { Notice, WithCode } from './Notice';
@@ -341,7 +341,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   return (
     <Dialog title={`New ${SESSION}`} onClose={onClose} busy={starting} onSubmit={submit} className="session-dialog">
         <label>
-          <span>Agent</span>
+          <FieldLabel name="Agent" />
           <Select
             name="agent"
             label="Agent"
@@ -371,7 +371,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
         )}
         {byMachine && (
           <label>
-            <span>Machine</span>
+            <FieldLabel name="Machine" />
             <Select
               name="machine"
               label="Machine"
@@ -393,7 +393,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
           </div>
         )}
         <div className="nd-folders" role="group" aria-labelledby="nd-folders-label">
-          <span id="nd-folders-label">{several ? 'Folders' : 'Folder'}</span>
+          <FieldLabel id="nd-folders-label" name={several ? 'Folders' : 'Folder'} />
           {wheres.map((w, i) => {
             const dup = isDup(i);
             const bad = dup || (tried && !filled(w));
@@ -469,14 +469,13 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
               <PlusIcon />
               Add folder
             </Button>
-            {!several && <span className="nd-note">Work in several folders in one copy.</span>}
           </div>
         )}
         <div className="nd-note">
           {byMachine ? `A folder on ${picked?.name ?? 'the machine picked'}.` : `A folder on the machine ${PRODUCT} runs on.`}
         </div>
         <label>
-          <span>Name (optional)</span>
+          <FieldLabel name="Name" optional />
           <input
             name="name"
             type="text"

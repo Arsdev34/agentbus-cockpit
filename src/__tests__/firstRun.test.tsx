@@ -65,6 +65,23 @@ describe('a plan agent before the machine has reported', () => {
     expect(card(container)?.textContent).toContain('Sign in to Claude Code on the machine that runs the turn');
   });
 
+  it('identifies an offline signed-in machine instead of saying signed in', async () => {
+    const m = machine({ online: false, reported_at: '2026-12-07T10:00:00Z', harnesses: [{ name: 'claude', found: true, login: 'yes' }] });
+    const { container } = await dialog([m]);
+    await flush();
+    expect(card(container)?.querySelector('.cs-status')?.textContent).toBe('machine offline');
+    expect(card(container)?.textContent).toContain('Bring mac online');
+    expect(card(container)?.getAttribute('data-phase')).toBe('not-signed-in');
+  });
+
+  it('keeps an online machine with an uncheckable login as cannot check', async () => {
+    const off = machine({ online: false, harnesses: [{ name: 'claude', found: true, login: 'yes' }] });
+    const unknown = machine({ id: 'r2', name: 'linux', reported_at: '2026-12-07T10:00:00Z', harnesses: [{ name: 'claude', found: true, login: 'unknown', reason: 'no_status_command' }] });
+    const { container } = await dialog([off, unknown]);
+    await flush();
+    expect(card(container)?.querySelector('.cs-status')?.textContent).toBe("can't check");
+  });
+
   it("gives no sign-in advice when the tool's sign-in can't be checked", async () => {
     const m = machine({ reported_at: '2026-12-07T10:00:00Z', harnesses: [{ name: 'claude', found: true, login: 'unknown', reason: 'no_status_command' }] });
     const { container } = await dialog([m]);
@@ -80,7 +97,7 @@ describe('a plan agent before the machine has reported', () => {
     expect(notReported(machine({}), { name: 'claude', found: true, login: 'yes' })).toBe(false);
     // One machine signed in wins over another still checking.
     const own = ownSignIn('claude', [machine({}), machine({ id: 'r2', name: 'box', harnesses: [{ name: 'claude', found: true, login: 'yes' }] })]);
-    expect(own).toEqual({ yes: ['box'], no: [], ineligible: [], checking: ['mac'] });
+    expect(own).toEqual({ yes: ['box'], no: [], ineligible: [], checking: ['mac'], unknown: [], offline: [] });
   });
 
   it("does not say checking for an offline machine that never reported", async () => {
@@ -149,7 +166,8 @@ describe('Codex with no list of models yet', () => {
     const line = container.querySelector('.ad-models')?.textContent ?? '';
     expect(line).toContain("No list of Codex's models yet.");
     expect(line).not.toContain('Type a model id');
-    // Said once, in the note under the field.
-    expect(container.textContent?.split("Empty uses Codex's default.").length).toBe(2);
+    // Said once, in the placeholder.
+    expect((container.querySelector('input[name="model"]') as HTMLInputElement).placeholder).toBe("Codex's default");
+    expect(container.textContent).not.toMatch(/default/i);
   });
 });

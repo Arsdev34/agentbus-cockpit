@@ -38,3 +38,11 @@ export function breadcrumb(open: CrumbSession, byId: (id: string) => CrumbSessio
   }
   return path.length > 1 ? path : [];
 }
+
+// The askers the header shows, on one short line: the top asker and the
+// direct one, with null for the levels between them ("…"). The whole path is
+// on the map.
+export function shownAskers(path: Crumb[]): (Crumb | null)[] {
+  const up = path.slice(0, -1);
+  return up.length > 2 ? [up[0], null, up[up.length - 1]] : up;
+}

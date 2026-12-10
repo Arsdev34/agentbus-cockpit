@@ -201,11 +201,11 @@ describe('Context tab', () => {
     await flush();
     const fresh = r.container.querySelector('.ctx-fold.msg-new')!;
     // The message's one block opens, cut to its start: 600 of 300,000 chars.
-    expect(fresh.querySelector('.ctx-blocks .ctx-meta')!.textContent).toContain('300,000 chars');
+    expect(fresh.querySelector('.ctx-blocks .ctx-meta')!.textContent).toContain(`${(300_000).toLocaleString()} chars`);
     const pre = () => fresh.querySelector('.ctx-text')!.textContent!;
     expect(pre().length).toBeLessThan(LONG_CHARS);
     const more = () => fresh.querySelector('.ctx-more') as HTMLElement | null;
-    expect(more()!.textContent).toContain('299,400 left');
+    expect(more()!.textContent).toContain(`${(299_400).toLocaleString()} left`);
     await click(more());
     expect(pre().length).toBe(100_600 + 1);
     await click(more());
@@ -225,7 +225,7 @@ describe('Context tab', () => {
     // The outline only: the open message offers the read instead of starting it.
     expect(calls).toEqual(['x:false']);
     const fresh = () => r.container.querySelector('.ctx-fold.msg-new')!;
-    expect(fresh().textContent).toContain('Read the text (5,000,000 B for the whole call)');
+    expect(fresh().textContent).toContain(`Read the text (${(5_000_000).toLocaleString()} B for the whole call)`);
     await click(fresh().querySelector('.ctx-more'));
     await flush();
     expect(calls).toEqual(['x:false', 'x:true']);

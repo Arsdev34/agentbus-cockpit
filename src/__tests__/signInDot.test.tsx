@@ -87,6 +87,26 @@ describe('signInOf', () => {
   it('is green when a machine reports the tool signed in, and names it', () => {
     expect(signInOf(claude, SUBS, MACHINES)).toEqual({ ok: true, title: 'Claude Code is signed in on mac' });
   });
+  it('does not mark a plan agent ready when its signed-in machine is offline', () => {
+    expect(signInOf(claude, SUBS, [{ ...MACHINES[0], online: false }])).toEqual({
+      ok: false,
+      title: 'Claude Code has no online signed-in machine; mac is offline',
+    });
+  });
+  it('uses an online signed-out machine over an offline signed-in one', () => {
+    const machines = [
+      { ...MACHINES[0], online: false },
+      { ...MACHINES[0], id: 'r2', name: 'linux', harnesses: [{ name: 'claude', found: true, login: 'no' }] },
+    ];
+    expect(signInOf(claude, SUBS, machines)).toEqual({ ok: false, title: 'Claude Code is not signed in on linux' });
+  });
+  it('keeps an online machine with an uncheckable login unknown', () => {
+    const machines = [
+      { ...MACHINES[0], online: false },
+      { ...MACHINES[0], id: 'r2', name: 'linux', harnesses: [{ name: 'claude', found: true, login: 'unknown', reason: 'no_status_command' }] },
+    ];
+    expect(signInOf(claude, SUBS, machines)).toBeUndefined();
+  });
   it('is yellow when the machines report the tool not signed in, and never says connect', () => {
     const no = signInOf(SAVED[1], SUBS, MACHINES);
     expect(no).toEqual({ ok: false, title: 'Codex is not signed in on mac' });
@@ -116,6 +136,15 @@ describe('signInOf', () => {
 });
 
 describe('the sign-in dot in the cockpit', () => {
+  it('shows an offline signed-in machine as unavailable in the agent list', async () => {
+    const { src } = source();
+    src.listRunners = async () => [{ ...MACHINES[0], online: false }];
+    const r = await render(<App dataSource={src} />);
+    await until(() => rowDot(r.container, 'claude') !== null, 'the dot');
+    expect(rowDot(r.container, 'claude')?.getAttribute('data-signin')).toBe('no');
+    expect(rowDot(r.container, 'claude')?.getAttribute('title')).toBe('Claude Code has no online signed-in machine; mac is offline');
+  });
+
   it('marks each saved agent green or yellow, with a title that says which', async () => {
     const { src } = source();
     const r = await render(<App dataSource={src} />);

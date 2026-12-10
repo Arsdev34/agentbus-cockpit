@@ -41,6 +41,13 @@ describe('formatCost', () => {
     expect(formatCost(123.4)).toBe('$123');
   });
 
+  it('shows an amount whose cents round up to 100.00 as $100, never $100.00', () => {
+    expect(formatCost(99.994)).toBe('$99.99');
+    expect(formatCost(99.995)).toBe('$100');
+    expect(formatCost(99.999)).toBe('$100');
+    expect(formatCost(100)).toBe('$100');
+  });
+
   it('shows exactly zero as $0, not <$0.01', () => {
     expect(formatCost(0)).toBe('$0');
     expect(formatCost(0, false)).toBe('≥$0');

@@ -71,6 +71,6 @@ export function sessionAgent(row: object | undefined, turns?: readonly TurnAgent
   return { id: '', harness: harness || turns?.[turns.length - 1]?.agent || '' };
 }
 
-// The harness of the no-model agent that runs a command (askedWork's
+// The harness of the no-model agent that runs a command (data/tree.ts
 // SHELL_HARNESS; kept here so this file imports nothing).
 const SHELL = 'shell';

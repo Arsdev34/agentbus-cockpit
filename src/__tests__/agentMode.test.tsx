@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 // The mode moves onto the agent (0.6.15, DESIGN_authority item 2): the agent
-// dialog has "Where it runs" after Description, Copy for a new agent, saved
-// as mode; a turn its session gives more room than the agent's mode is
-// refused with 409, shown in the API's words with a link to the agent.
+// dialog has Mode after Description, Direct for a new agent (people make the
+// chiefs, which run Direct), always saved as mode; a turn its session gives
+// more room than the agent's mode is refused with 409, shown in the API's
+// words with a link to the agent.
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentsDialog } from '../components/AgentsDialog';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { modeRefused, takesAgentMode } from '../data/agentMode';
+import { modeRefused } from '../data/agentMode';
 import { createEmptyUsage } from '../data/turns';
 import { AgentFields, Harness, SavedAgent, SessionDetail } from '../types';
 import { click, flush, render, unmountAll } from './helpers';
@@ -23,7 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const dialog = (p: { edit?: SavedAgent; takesMode?: boolean; createAgent?: (f: AgentFields) => Promise<SavedAgent>; updateAgent?: (id: string, f: AgentFields) => Promise<SavedAgent> }) =>
+const dialog = (p: { edit?: SavedAgent; createAgent?: (f: AgentFields) => Promise<SavedAgent>; updateAgent?: (id: string, f: AgentFields) => Promise<SavedAgent> }) =>
   render(
     <AgentsDialog
       loadHarnesses={async () => HARNESSES}
@@ -31,83 +32,116 @@ const dialog = (p: { edit?: SavedAgent; takesMode?: boolean; createAgent?: (f: A
       updateAgent={p.updateAgent ?? vi.fn()}
       onClose={() => undefined}
       edit={p.edit}
-      takesMode={p.takesMode ?? true}
     />
   );
 const labels = () =>
-  Array.from(document.querySelectorAll('.agent-form .ad-set > .nd-field > span:first-child, .agent-form .ad-set > label > span:first-child')).map((s) => s.textContent);
+  Array.from(document.querySelectorAll('.agent-form .ad-set :is(.nd-field, label) > span:first-child')).map((s) => s.textContent);
 const picked = () => document.querySelector('.agent-form [data-mode][aria-checked="true"]')?.getAttribute('data-mode');
 
-describe('the agent dialog’s Where it runs', () => {
-  it('sits after Description and before Harness, with no (optional) mark; Copy for a new agent', async () => {
-    for (const edit of [undefined, AGENT]) {
+describe('the agent dialog’s Mode', () => {
+  const note = () => document.querySelector('.agent-form [data-mode]')!.closest('.nd-field')!.querySelector('.nd-note')!.textContent;
+
+  it('sits after Description and before Harness, with no (optional) mark; Direct for a new agent', async () => {
+    const r = await dialog({});
+    await flush();
+    expect(labels()).toEqual(['Name', 'Description (optional)', 'Mode', 'Harness', 'Access', 'Model (optional)']);
+    expect(picked()).toBe('direct');
+    expect(note()).toBe('Works in your folder, like your terminal.');
+    r.unmount();
+  });
+
+  it('each choice has its one line', async () => {
+    const r = await dialog({});
+    await flush();
+    const lines: Record<string, string | null> = {};
+    for (const m of ['copy', 'sandbox', 'direct']) {
+      await click(document.querySelector(`.agent-form [data-mode="${m}"]`));
+      lines[m] = note();
+    }
+    expect(lines).toEqual({
+      direct: 'Works in your folder, like your terminal.',
+      copy: 'Works in a copy. Your folder changes only when you apply.',
+      sandbox: 'Works in a copy, under your Sandbox rules.',
+    });
+    r.unmount();
+  });
+
+  it('Edit shows the saved mode; an agent saved before modes shows Copy', async () => {
+    for (const [edit, want] of [
+      [AGENT, 'sandbox'],
+      [{ ...AGENT, mode: 'copy' }, 'copy'],
+      [{ ...AGENT, mode: undefined }, 'copy'],
+    ] as Array<[SavedAgent, string]>) {
       const r = await dialog({ edit });
       await flush();
-      expect(labels()).toEqual(['Name', 'Description (optional)', 'Where it runs', 'Harness', 'Access', 'Model (optional)']);
-      expect(picked()).toBe(edit ? 'sandbox' : 'copy');
-      // Each choice has its one line, the session picker's own.
-      expect(document.querySelector('.agent-form [data-mode]')!.closest('.nd-field')!.querySelector('.nd-note')!.textContent).toBe(
-        edit ? 'Works in a copy, under your Sandbox rules.' : 'Works in a copy. Your folder changes only when you apply.'
-      );
+      expect(picked()).toBe(want);
+      r.unmount();
+    }
+  });
+});
+
+const submit = async () =>
+  act(async () => {
+    document.querySelector('.agent-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+
+describe('the mode is saved', () => {
+  it('a new agent always sends mode on POST: Direct untouched, or the one picked', async () => {
+    for (const pick of [null, 'copy', 'sandbox', 'direct']) {
+      const createAgent = vi.fn(async (f: AgentFields) => ({ ...f, id: 'ag_new' }) as SavedAgent);
+      const r = await dialog({ createAgent });
+      await flush();
+      if (pick) await click(document.querySelector(`.agent-form [data-mode="${pick}"]`));
+      await submit();
+      expect(createAgent).toHaveBeenCalledTimes(1);
+      expect(createAgent.mock.calls[0][0].mode).toBe(pick ?? 'direct');
       r.unmount();
     }
   });
 
-  it('is left out against a service that keeps no mode, and nothing is sent for it', async () => {
-    const createAgent = vi.fn(async (f: AgentFields) => ({ ...f, id: 'ag_new' }) as SavedAgent);
-    const r = await dialog({ takesMode: false, createAgent });
-    await flush();
-    expect(document.querySelector('.agent-form [data-mode]')).toBeNull();
-    await act(async () => {
-      document.querySelector('.agent-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  it('a 400 on save shows the API’s text where save errors show, and the dialog stays open', async () => {
+    const said = 'mode is required: one of direct, copy, sandbox';
+    const onClose = vi.fn();
+    const createAgent = vi.fn(async () => {
+      throw Object.assign(new Error(said), { status: 400 });
     });
-    expect(createAgent.mock.calls[0][0]).not.toHaveProperty('mode');
+    const r = await render(
+      <AgentsDialog loadHarnesses={async () => HARNESSES} createAgent={createAgent} updateAgent={vi.fn()} onClose={onClose} />
+    );
+    await flush();
+    await submit();
+    expect(document.querySelector('.agent-form .form-error')?.textContent).toContain(said);
+    expect(onClose).not.toHaveBeenCalled();
     r.unmount();
   });
-});
 
-describe('the mode is saved', () => {
-  it('a new agent sends mode on POST, and an edit on PUT', async () => {
-    const createAgent = vi.fn(async (f: AgentFields) => ({ ...f, id: 'ag_new' }) as SavedAgent);
-    const r = await dialog({ createAgent });
-    await flush();
-    await click(document.querySelector('.agent-form [data-mode="direct"]'));
-    await act(async () => {
-      document.querySelector('.agent-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    });
-    expect(createAgent.mock.calls[0][0]).toMatchObject({ mode: 'direct' });
-    r.unmount();
+  it('an edit sends the saved mode on PUT', async () => {
 
     const updateAgent = vi.fn(async (_id: string, f: AgentFields) => ({ ...f, id: 'ag_b' }) as SavedAgent);
     const e = await dialog({ edit: AGENT, updateAgent });
     await flush();
-    await act(async () => {
-      document.querySelector('.agent-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    });
+    await submit();
     expect(updateAgent).toHaveBeenCalledWith('ag_b', expect.objectContaining({ mode: 'sandbox' }));
     e.unmount();
   });
 
-  it('the live source sends mode in the body, and reads from the description whether the service keeps it', async () => {
+  it('the live source sends mode in the body', async () => {
     const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string, init?: RequestInit) => {
         const path = new URL(input).pathname;
         calls.push({ method: init?.method ?? 'GET', path, body: init?.body ? JSON.parse(String(init.body)) : {} });
-        if (path === '/api/v0/openapi.json') return new Response(JSON.stringify({ components: { schemas: { AgentRequest: { properties: { mode: {} } } } } }));
         return new Response(JSON.stringify({ id: 'ag_b', name: 'Builder', harness: 'claude', access: 'subscription', mode: 'copy' }));
       })
     );
     const s = new LiveDataSource({ baseUrl: 'http://cockpit.test', token: 't' });
-    expect(await s.takesAgentMode()).toBe(true);
     await s.createAgent({ name: 'Builder', harness: 'claude', access: 'subscription', mode: 'copy' });
     await s.updateAgent('ag_b', { name: 'Builder', harness: 'claude', access: 'subscription', mode: 'sandbox' });
     expect(calls.filter((c) => c.method !== 'GET').map((c) => [c.method, c.path, c.body.mode])).toEqual([
       ['POST', '/api/v0/agents', 'copy'],
       ['PUT', '/api/v0/agents/ag_b', 'sandbox'],
     ]);
-    expect(takesAgentMode({ components: { schemas: { AgentRequest: { properties: { name: {} } } } } })).toBe(false);
   });
 });
 

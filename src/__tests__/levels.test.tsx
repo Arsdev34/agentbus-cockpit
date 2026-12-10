@@ -348,13 +348,33 @@ describe('the model call panel', () => {
     a.r.unmount();
   });
 
+  it.each([[0, '0ms'], [undefined, '—']])(
+    'shows latency %s as %s in both the model call list and detail',
+    async (latency, expected) => {
+      const record = events().map((e) => e.seq === 4 ? { ...e, latency_ms: latency } : e);
+      const a = await app(new ReplayDataSource(jsonl(record)));
+      await click(a.qa('#d-tabs .tab').find((t) => t.textContent!.startsWith('Model calls')));
+      const table = a.q('#d-body table')!;
+      const column = Array.from(table.querySelectorAll('th')).findIndex((th) => th.textContent === 'Latency');
+      expect(table.querySelectorAll('tbody tr.ev')[0].querySelectorAll('td')[column].textContent).toBe(expected);
+
+      await a.call(0);
+      const metric = a.qa('#d-head .strip > div').find((d) => d.querySelector('span')?.textContent === 'Latency');
+      expect(metric?.querySelector('b')?.textContent).toBe(expected);
+      a.r.unmount();
+    },
+  );
+
   it('shows the call strip and the Reply, Sent and Context tabs', async () => {
     const a = await app();
     await a.call(0);
     const strip = a.q('#d-head .strip')!.textContent!;
     expect(strip).toContain('$0.25');
-    expect(strip).toContain('1,200 in / 40 out');
-    expect(strip).toContain('Cache900 read / 300 write');
+    // Token counts use the app's own toLocaleString, so digits and grouping
+    // follow the machine's locale (١٬٢٠٠ under ar-EG, 1.200 under de-DE).
+    const n = (v: number) => v.toLocaleString();
+    expect(strip).toContain(`${n(1_200)} in / ${n(40)} out`);
+    expect(strip).toContain(`Cache${n(900)} read / ${n(300)} write`);
     expect(strip).toContain('2.1s');
     expect(strip).toContain('Stoptool_use');
     expect(a.tabs()).toEqual(['Request', 'Reply', 'Context']);
