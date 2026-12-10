@@ -57,7 +57,8 @@ export const TitleEdit: React.FC<TitleEditProps> = ({ title, onSave, onDone, cla
         aria-label="Session name"
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          // Safari can report the confirming Enter as keyCode 229 after composition ends.
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
             e.preventDefault();
             void save();
           } else if (e.key === 'Escape') {

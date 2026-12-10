@@ -2350,6 +2350,42 @@ describe('The sessions list and rename', () => {
     r.unmount();
   });
 
+  it.each([
+    { pencil: '#sessions .s-rename', isComposing: true, keyCode: 0 },
+    { pencil: '#c-head .c-rename', isComposing: true, keyCode: 0 },
+    { pencil: '#sessions .s-rename', isComposing: false, keyCode: 229 },
+    { pencil: '#c-head .c-rename', isComposing: false, keyCode: 229 },
+  ])('Enter confirming an IME candidate keeps the name editor open ($pencil, isComposing=$isComposing, keyCode=$keyCode)', async ({ pencil, isComposing, keyCode }) => {
+    const svc = fakeService({ sessions: [row('s1', { title: 'first words' })], events: { s1: oneTurn('s1', 'one') } });
+    const r = await mount(svc);
+    await click(r.container.querySelector(pencil));
+    const box = r.container.querySelector('.title-edit input') as HTMLInputElement;
+    await setValue(box, '日本語');
+    const confirm = new KeyboardEvent('keydown', { key: 'Enter', isComposing, keyCode, bubbles: true, cancelable: true });
+    await act(async () => {
+      // Safari can end composition before delivering the confirming Enter.
+      if (!isComposing) box.dispatchEvent(new CompositionEvent('compositionend', { data: '日本語', bubbles: true }));
+      box.dispatchEvent(confirm);
+    });
+    await settle();
+    expect(svc.reqs.filter((q) => q.method === 'PATCH')).toEqual([]);
+    expect(r.container.querySelector('.title-edit input')).toBe(box);
+    expect(box.disabled).toBe(false);
+    expect(confirm.defaultPrevented).toBe(false);
+
+    await act(async () => {
+      if (isComposing) box.dispatchEvent(new CompositionEvent('compositionend', { data: '日本語', bubbles: true }));
+    });
+    // A separate, ordinary Enter saves the completed name.
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(svc.reqs.filter((q) => q.method === 'PATCH').map((q) => q.body)).toEqual([{ title: '日本語' }]);
+    expect(r.container.querySelector('.title-edit')).toBeNull();
+    r.unmount();
+  });
+
   it('Escape cancels a rename and sends nothing; a refusal shows the API words and keeps the box', async () => {
     const svc = fakeService({
       sessions: [row('s1', { title: 'first words' })],
