@@ -694,10 +694,8 @@ const TurnBlock = React.memo(function TurnBlock({
             order, with when it came; turn.reply is the last one. */}
         {earlierAnswers(turn, detail).map((a, i) => (
           <React.Fragment key={i}>
-            <div className="m-reply">
-              <div className="m-agent md-reply earlier">
-                <Markdown text={a.text} files={files} />
-              </div>
+            <div className="m-agent md-reply earlier">
+              <Markdown text={a.text} files={files} />
               {/* An earlier reply is markdown too; copy its own source. */}
               {!turn.replyTruncated && (
                 <div className="m-copy-row">
@@ -716,11 +714,9 @@ const TurnBlock = React.memo(function TurnBlock({
         ))}
 
         {answer && !showLive && (
-          <div className="m-reply">
-            <div className={`m-agent md-reply${detail ? '' : ' preview'}`}>
-              {/* The agent's reply is markdown, shown formatted. The turn panel keeps it raw. */}
-              <Markdown text={answer} cut={answerCut} files={files} />
-            </div>
+          <div className={`m-agent md-reply${detail ? '' : ' preview'}`}>
+            {/* The agent's reply is markdown, shown formatted. The turn panel keeps it raw. */}
+            <Markdown text={answer} cut={answerCut} files={files} />
             {/* Copy the reply's markdown source, not the rendered HTML. Below
                 the reply, so it never covers a fenced block's copy button;
                 hidden while the reply is only the recorded preview. */}
