@@ -62,8 +62,10 @@ export function formatCost(usd: number | null | undefined, complete = true): str
     return `≥$${(Math.floor(usd * 100 + 1e-6) / 100).toFixed(2)}`;
   }
   if (usd < 0.01) return '<$0.01';
-  if (usd >= 100) return `$${Math.round(usd)}`;
-  return `$${usd.toFixed(2)}`;
+  // Cents that round up to 100.00 (from 99.995) read as $100, as 100 does.
+  const cents = usd.toFixed(2);
+  if (Number(cents) >= 100) return `$${Math.round(usd)}`;
+  return `$${cents}`;
 }
 
 export function formatCount(val: number): string {
