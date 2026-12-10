@@ -152,7 +152,7 @@ describe('Context tab, codex', () => {
     expect(fresh.textContent).toContain('and what did it print?');
     const reas = body.querySelectorAll(':scope > .ctx-fold.msg-turn')[0];
     await click(reas.querySelector('.ctx-row'));
-    expect(reas.textContent).toContain('encrypted reasoning (1,234 bytes)');
+    expect(reas.textContent).toContain(`encrypted reasoning (${(1_234).toLocaleString()} bytes)`);
     expect(reas.textContent).not.toContain('AAAA');
     // The tool call and its output read as text.
     const callFold = body.querySelectorAll(':scope > .ctx-fold.msg-turn')[1];
@@ -209,7 +209,7 @@ describe('Context tab, codex', () => {
 
   it('reads reasoning, calls and outputs as blocks', () => {
     expect(blocksOf(reasoning.json, 'reasoning')).toEqual([
-      expect.objectContaining({ type: 'reasoning', text: 'encrypted reasoning (1,234 bytes)', note: '1,234 bytes' }),
+      expect.objectContaining({ type: 'reasoning', text: `encrypted reasoning (${(1_234).toLocaleString()} bytes)`, note: `${(1_234).toLocaleString()} bytes` }),
     ]);
     expect(blocksOf({ type: 'function_call', name: 'shell', arguments: '{"cmd":"ls"}' }, 'function_call')[0]).toMatchObject({ name: 'shell', text: '{\n  "cmd": "ls"\n}' });
     expect(blocksOf(out.json, 'x')[0].text).toBe('Script completed\n\nhello123\n');

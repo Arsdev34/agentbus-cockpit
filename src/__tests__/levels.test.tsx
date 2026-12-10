@@ -370,8 +370,11 @@ describe('the model call panel', () => {
     await a.call(0);
     const strip = a.q('#d-head .strip')!.textContent!;
     expect(strip).toContain('$0.25');
-    expect(strip).toContain('1,200 in / 40 out');
-    expect(strip).toContain('Cache900 read / 300 write');
+    // Token counts use the app's own toLocaleString, so digits and grouping
+    // follow the machine's locale (١٬٢٠٠ under ar-EG, 1.200 under de-DE).
+    const n = (v: number) => v.toLocaleString();
+    expect(strip).toContain(`${n(1_200)} in / ${n(40)} out`);
+    expect(strip).toContain(`Cache${n(900)} read / ${n(300)} write`);
     expect(strip).toContain('2.1s');
     expect(strip).toContain('Stoptool_use');
     expect(a.tabs()).toEqual(['Request', 'Reply', 'Context']);
