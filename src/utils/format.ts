@@ -44,10 +44,7 @@ export function formatTokens(usage?: Usage | null): string {
     (usage.output_tokens || 0) +
     (usage.cache_read_tokens || 0) +
     (usage.cache_write_tokens || 0);
-  if (total >= 1000) {
-    return (total / 1000).toFixed(1) + 'k';
-  }
-  return total.toLocaleString();
+  return formatCount(total);
 }
 
 export const COST_INCOMPLETE_TITLE = 'some calls could not be fully priced';
@@ -70,6 +67,8 @@ export function formatCost(usd: number | null | undefined, complete = true): str
 }
 
 export function formatCount(val: number): string {
+  // 999950 is where thousands would round up to "1000.0k".
+  if (val >= 999950) return (val / 1e6).toFixed(1) + 'M';
   if (val >= 1000) {
     return (val / 1000).toFixed(1) + 'k';
   }
