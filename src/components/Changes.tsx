@@ -48,8 +48,9 @@ export function turnTooBig(truncated: boolean | undefined, sessionTooBig?: boole
 // marked: an apply would refuse it.
 export const FileChange: React.FC<{ file: ChangedFile; open: boolean; conflict?: string }> = ({ file: f, open, conflict }) => {
   const lines = f.diff ? f.diff.replace(/\n$/, '').split('\n') : [];
-  const added = f.added ?? lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length;
-  const removed = f.removed ?? lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length;
+  const kinds = lineKinds(lines);
+  const added = f.added ?? kinds.filter((k) => k === 'add').length;
+  const removed = f.removed ?? kinds.filter((k) => k === 'del').length;
   const counted = !!f.diff || (f.added ?? 0) + (f.removed ?? 0) > 0;
   return (
     <details className={`ch-file${conflict ? ' conflict' : ''}`} open={open}>
@@ -70,7 +71,7 @@ export const FileChange: React.FC<{ file: ChangedFile; open: boolean; conflict?:
         <pre className="ch-diff">
           <span className="ch-lines">
             {lines.map((l, i) => (
-              <span key={i} className={`dl ${lineKind(l)}`}>
+              <span key={i} className={`dl ${kinds[i]}`}>
                 {l === '' ? ' ' : l}
               </span>
             ))}
@@ -120,13 +121,22 @@ const FileList: React.FC<{
   </div>
 );
 
-function lineKind(l: string): string {
-  if (l.startsWith('+++') || l.startsWith('---')) return 'meta';
-  if (l.startsWith('@@')) return 'hunk';
-  if (l.startsWith('+')) return 'add';
-  if (l.startsWith('-')) return 'del';
-  if (l.startsWith('\\')) return 'meta';
-  return 'ctx';
+// The kind of each line of one file's diff. "---" and "+++" name the file
+// only above its first hunk; in a hunk, a line that starts with them is a
+// removed line that starts "--" or an added one that starts "++".
+function lineKinds(lines: string[]): string[] {
+  let inHunk = false;
+  return lines.map((l) => {
+    if (l.startsWith('@@')) {
+      inHunk = true;
+      return 'hunk';
+    }
+    if (!inHunk && (l.startsWith('+++') || l.startsWith('---'))) return 'meta';
+    if (l.startsWith('+')) return 'add';
+    if (l.startsWith('-')) return 'del';
+    if (l.startsWith('\\')) return 'meta';
+    return 'ctx';
+  });
 }
 
 // What the panel says while a Merge waits; a new preview clears it.

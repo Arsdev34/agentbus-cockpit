@@ -5,7 +5,7 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, TURN_END_POLL_MS } from '../App';
-import { UPDATE_WAITING, ApplyPanel, groupByFolder, MERGE_REQUEST, REVIEW_REQUEST, TOO_BIG, TurnChangesTab, turnTooBig } from '../components/Changes';
+import { UPDATE_WAITING, ApplyPanel, FileChange, groupByFolder, MERGE_REQUEST, REVIEW_REQUEST, TOO_BIG, TurnChangesTab, turnTooBig } from '../components/Changes';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { ApplyPreview, ApplyState, DiscardState, TurnChangesPage, TurnDiff, UpdateState } from '../types';
 // getWorkspaceChanges/applyWorkspace/discardWorkspace act on the session's
@@ -1353,5 +1353,21 @@ describe('Review of several folders', () => {
     const r2 = await render(<ApplyPanel preview={nothing} apply={apply} readOutcome={readOutcome} />);
     expect(r2.container.querySelector('.tab-sum')!.textContent).toContain('Nothing to apply');
     r2.unmount();
+  });
+});
+
+describe('A file diff', () => {
+  // "---" and "+++" name the file only above its first hunk. In a hunk they
+  // are a removed line that starts "--" (an SQL comment, a YAML document's
+  // start) and an added line that starts "++" (TOML front matter's fence).
+  it('reads a line in a hunk that starts --- or +++ as removed or added, not as the file header', async () => {
+    const diff = '--- a/m.sql\n+++ b/m.sql\n@@ -1,2 +1,3 @@\n--- old comment\n+-- new comment\n++++\n SELECT 1;\n';
+    const r = await render(<FileChange file={{ path: 'm.sql', change: 'modified', diff }} open />);
+    const lines = (k: string) => Array.from(r.container.querySelectorAll(`.ch-diff .dl.${k}`)).map((l) => l.textContent);
+    expect(lines('meta')).toEqual(['--- a/m.sql', '+++ b/m.sql']);
+    expect(lines('del')).toEqual(['--- old comment']);
+    expect(lines('add')).toEqual(['+-- new comment', '++++']);
+    expect(r.container.querySelector('.ch-count')!.textContent).toBe('+2 −1');
+    r.unmount();
   });
 });
