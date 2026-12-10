@@ -523,11 +523,12 @@ const OwnSignInCard: React.FC<{
   // reports the tool's sign-in: it has no status command the runner reads,
   // so the cockpit can't check it.
   const checking = !ok && own.no.length === 0 && !ineligible && own.checking.length > 0;
-  const state = ok ? "signed in" : own.no.length > 0 ? "not signed in" : checking ? "checking" : "can't check";
-  const on = ok ? own.yes : own.no;
+  const offline = !ok && own.no.length === 0 && !ineligible && !checking && own.unknown.length === 0 && own.offline.length > 0;
+  const state = ok ? "signed in" : own.no.length > 0 ? "not signed in" : checking ? "checking" : offline ? "machine offline" : "can't check";
+  const on = ok ? own.yes : own.no.length > 0 ? own.no : offline ? own.offline : [];
   // Advice only once a machine has said the tool is not signed in, or not
   // eligible: before that nothing is known to be wrong.
-  const advise = own.no.length > 0 || ineligible;
+  const advise = own.no.length > 0 || ineligible || offline;
   return (
     <div className="connect-step own-signin" data-harness={harness} data-phase={ok ? "signed-in" : checking ? "checking" : "not-signed-in"}>
       <CardHead
@@ -538,7 +539,9 @@ const OwnSignInCard: React.FC<{
       />
       {!ok && advise && (
         <span className="nd-note">
-          Sign in to {name}{ineligible ? " with an eligible account" : ""} on the machine that runs the turn{keysOffered ? ", or pick a key under Access" : ""}.
+          {offline
+            ? `Bring ${own.offline.join(", ")} online, or sign in to ${name} on another machine${keysOffered ? ", or pick a key under Access" : ""}.`
+            : `Sign in to ${name}${ineligible ? " with an eligible account" : ""} on the machine that runs the turn${keysOffered ? ", or pick a key under Access" : ""}.`}
         </span>
       )}
     </div>
