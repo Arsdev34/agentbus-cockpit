@@ -211,3 +211,37 @@ describe('the apply panel', () => {
     expect(css).toMatch(/\.tb-foot \.link-btn \{[^}]*font-size: var\(--fs-s\)/);
   });
 });
+
+describe('theme contrast', () => {
+  const baseCss = readFileSync(new URL('../styles/base.css', import.meta.url), 'utf8');
+  const darkAt = baseCss.indexOf('@media (prefers-color-scheme: dark)');
+  const lightBlock = baseCss.slice(0, darkAt);
+  const darkBlock = baseCss.slice(darkAt);
+
+  function token(block: string, name: string): string {
+    const m = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(block);
+    if (!m) throw new Error(`missing token ${name}`);
+    return m[1];
+  }
+
+  function luminance(hex: string): number {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+
+  function ratio(fg: string, bg: string): number {
+    const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  it('muted text (--ink3) meets WCAG AA 4.5:1 on every surface it renders on in light and dark mode', () => {
+    for (const [mode, block] of [['light', lightBlock], ['dark', darkBlock]] as const) {
+      const ink3 = token(block, '--ink3');
+      for (const surface of ['--panel', '--bg', '--hover', '--code-bg']) {
+        const bg = token(block, surface);
+        expect(ratio(ink3, bg), `${mode} --ink3 (${ink3}) on ${surface} (${bg})`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
