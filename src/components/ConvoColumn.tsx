@@ -13,7 +13,7 @@ import { sessionAgent } from '../data/sessionAgent';
 import { modeRefused } from '../data/agentMode';
 import { bangLine, commandEnded, turnCommand } from '../data/commands';
 import { TitleEdit } from './TitleEdit';
-import { ArrowDownIcon, ChevIcon, CopyButton, DownIcon, MODE_TIP, PencilIcon, SessionStatus } from './Icons';
+import { ArrowDownIcon, CopyButton, MODE_TIP, PencilIcon, SessionStatus } from './Icons';
 import { CommandLine } from './CommandLine';
 import { ApiCommand } from '../data/jobs';
 import { ShellEntry } from './ShellEntry';
