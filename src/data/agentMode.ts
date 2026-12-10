@@ -7,25 +7,17 @@
 import { SavedAgent, WorkspaceMode } from '../types';
 
 export const AGENT_MODE_API = {
-  // POST /api/v0/agents and PUT /api/v0/agents/{id}: the field, and the
-  // body's schema in the OpenAPI description.
+  // POST /api/v0/agents and PUT /api/v0/agents/{id}: the field. POST
+  // requires it (400 without it).
   field: 'mode',
-  schema: 'AgentRequest',
   // The status a turn start is refused with when the session's mode gives
   // more room than its agent's.
   refused: 409,
 } as const;
 
-// A new agent's mode.
-export const DEFAULT_AGENT_MODE: WorkspaceMode = 'copy';
-
-// Whether the service keeps an agent's mode: its OpenAPI description lists
-// the field. An older service refuses a field it does not know (400), so the
-// dialog shows and sends the mode only when this says so.
-export function takesAgentMode(openapi: unknown): boolean {
-  const schemas = (openapi as { components?: { schemas?: Record<string, { properties?: Record<string, unknown> }> } })?.components?.schemas;
-  return !!schemas?.[AGENT_MODE_API.schema]?.properties?.[AGENT_MODE_API.field];
-}
+// A new agent's mode. People make the first agents, the chiefs, and those
+// run Direct; contained agents are mostly made by other agents.
+export const DEFAULT_AGENT_MODE: WorkspaceMode = 'direct';
 
 // The mode a saved agent names, if it names one.
 export function agentMode(a: SavedAgent | undefined): WorkspaceMode | undefined {

@@ -1787,6 +1787,7 @@ describe('Agents', () => {
     expect(formLabels(r)).toEqual([
       'Name',
       'Description (optional)',
+      'Mode',
       'Harness',
       'Access',
       'Model (optional)',
@@ -1827,7 +1828,7 @@ describe('Agents', () => {
     expect((form().querySelector('input[name="name"]') as HTMLInputElement).value).toBe('Codex');
     await submitForm(form());
     const post = svc.reqs.find((q) => q.path === '/api/v0/agents' && q.method === 'POST');
-    expect(post?.body).toEqual({ name: 'Codex', harness: 'codex', access: 'subscription' });
+    expect(post?.body).toEqual({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct' });
     r.unmount();
   });
 
@@ -1853,6 +1854,7 @@ describe('Agents', () => {
       harness: 'claude',
       access: 'openrouter',
       model: 'qwen/qwen3-coder:free',
+      mode: 'direct',
     });
     // The form closes, and the new agent is a row of the Agents column, with
     // no session yet.
@@ -2002,7 +2004,7 @@ describe('Agents', () => {
     await submitForm(form());
     const put = svc.reqs.find((q) => q.method === 'PUT');
     expect(put?.path).toBe('/api/v0/agents/claude');
-    expect(put?.body).toEqual({ name: 'Claude Code', harness: 'claude', access: 'subscription', model: 'opus', description: '' });
+    expect(put?.body).toEqual({ name: 'Claude Code', harness: 'claude', access: 'subscription', model: 'opus', description: '', mode: 'copy' });
     expect(r.container.querySelector('.agent-form')).toBeNull();
 
     await click(r.container.querySelector('#agents [data-agent="codex"]'));

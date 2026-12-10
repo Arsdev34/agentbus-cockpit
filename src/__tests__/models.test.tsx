@@ -78,7 +78,7 @@ describe('The agent form and the list of models', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription' });
+    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct' });
   });
 
   it("says an empty model is the tool's default when the list has none, and takes a typed id", async () => {
